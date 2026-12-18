@@ -1,33 +1,30 @@
-# Secrets and local config
+.venv
+venv
+__pycache__
+*.pyc
 .env
+.git
+data
+uploads
+chroma_db
+node_modules
+
+# Extra local files
 backend/.env
 frontend/.env
-
-# Version control and tool state
-.git
-.gitignore
+backend/data
+backend/uploads
+backend/chroma_db
+*.db
+*.sqlite3
+*.log
 .freebuff
 .cloud-attachments
 .vscode
 .idea
-
-# Local runtime data
-data
-backend/data
-*.db
-*.sqlite3
-*.log
-
-# Dependencies and build output (rebuilt in the image)
-**/__pycache__
-**/*.py[cod]
-.venv
-venv
 backend/.venv
 frontend/node_modules
 frontend/dist
 frontend/.vite
 .pytest_cache
-
-# Docs
 README.md
