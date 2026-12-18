@@ -1,5 +1,3 @@
-const TOKEN_KEY = 'lumina_token';
-const USER_KEY = 'lumina_user';
 function resolveApiBase() {
   const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
   if (!configured) return '/api';
@@ -22,33 +20,6 @@ export class ApiError extends Error {
   }
 }
 
-export function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setSession(token, user) {
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
-}
-
-export function updateStoredUser(user) {
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
-}
-
-export function clearSession() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-}
-
-export function getStoredUser() {
-  try {
-    const raw = localStorage.getItem(USER_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
 function pickDetail(data, fallback) {
   if (!data) return fallback;
   const detail = data.detail;
@@ -60,10 +31,8 @@ function pickDetail(data, fallback) {
   return fallback;
 }
 
-async function request(path, { method = 'GET', body, auth = true, signal } = {}) {
+async function request(path, { method = 'GET', body, signal } = {}) {
   const headers = { Accept: 'application/json' };
-  const token = getToken();
-  if (auth && token) headers.Authorization = `Bearer ${token}`;
   let payload;
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -86,22 +55,13 @@ async function request(path, { method = 'GET', body, auth = true, signal } = {})
   }
 
   if (!response.ok) {
-    if (response.status === 401 && auth && !path.startsWith('/auth/')) {
-      window.dispatchEvent(new CustomEvent('lumina:unauthorized'));
-    }
     throw new ApiError(pickDetail(data, `Request failed (HTTP ${response.status}).`), response.status);
   }
   return data;
 }
 
 export const api = {
-  register: (body) => request('/auth/register', { method: 'POST', body, auth: false }),
-  login: (body) => request('/auth/login', { method: 'POST', body, auth: false }),
-  googleLoginRedirect: () => request('/auth/google/login', { method: 'GET', auth: false }),
-  me: () => request('/auth/me'),
-  deleteAccount: () => request('/auth/me', { method: 'DELETE' }),
-  googleCallback: (code) => request('/auth/google/callback?code=' + encodeURIComponent(code), { method: 'GET', auth: false }),
-  status: () => request('/system/status', { auth: false }),
+  status: () => request('/system/status'),
   listDocuments: () => request('/documents'),
   getDocument: (id) => request(`/documents/${id}`),
   deleteDocument: (id) => request(`/documents/${id}`, { method: 'DELETE' }),
@@ -115,12 +75,9 @@ export const api = {
 };
 
 export async function fetchDocumentPreview(documentId, page = 1) {
-  const headers = {};
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   let response;
   try {
-    response = await fetch(`${BASE}/documents/${documentId}/preview?page=${page}`, { headers });
+    response = await fetch(`${BASE}/documents/${documentId}/preview?page=${page}`);
   } catch {
     throw new ApiError('Could not load the document preview.', 0);
   }
@@ -131,7 +88,6 @@ export async function fetchDocumentPreview(documentId, page = 1) {
     } catch {
       data = null;
     }
-    if (response.status === 401) window.dispatchEvent(new CustomEvent('lumina:unauthorized'));
     throw new ApiError(pickDetail(data, 'No preview is available for this page.'), response.status);
   }
   return response.blob();
@@ -151,7 +107,7 @@ export async function uploadDocument(file, { onProgress } = {}) {
   // 3️⃣ Call the backend /documents/upload endpoint so it can extract text, chunk, embed
   const backendRes = await fetch(`${BASE}/documents/upload`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${getToken()}` },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename: file.name, supabase_url: publicUrl })
   })
   if (!backendRes.ok) {

@@ -13,29 +13,20 @@ bearer_scheme = HTTPBearer(auto_error=False)
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Sign in to continue.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    try:
-        user_id = decode_access_token(credentials.credentials)
-    except TokenError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(exc),
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from exc
-
+    # Authentication is disabled; return a default anonymous user.
+    # Ensure the default user exists in the database.
+    default_id = "anonymous"
     with db() as conn:
         row = conn.execute(
-            "SELECT id, name, email, created_at FROM users WHERE id = ?", (user_id,)
+            "SELECT id, name, email, created_at FROM users WHERE id = ?", (default_id,)
         ).fetchone()
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Account no longer exists. Please sign in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        if row is None:
+            from .database import utcnow
+            conn.execute(
+                "INSERT INTO users (id, name, email, password_hash, google_sub, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (default_id, "User", "anonymous@local", None, None, utcnow()),
+            )
+            row = conn.execute(
+                "SELECT id, name, email, created_at FROM users WHERE id = ?", (default_id,)
+            ).fetchone()
     return dict(row)

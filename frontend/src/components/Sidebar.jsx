@@ -45,7 +45,6 @@ function DocStatus({ doc }) {
 export default function Sidebar({
   open,
   onClose,
-  user,
   documents,
   chats,
   activeChatId,
@@ -56,7 +55,6 @@ export default function Sidebar({
   onPreviewDocument,
   onDeleteDocument,
   onSummarizeDocument,
-  onLogout,
   summarizingId,
 }) {
   const [filter, setFilter] = useState('');
@@ -200,25 +198,6 @@ export default function Sidebar({
             </ul>
           </div>
         )}
-
-        <div className="flex items-center gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary-container text-light-on-primary font-label text-label-md">
-            {user?.name?.slice(0, 2)?.toUpperCase() || 'AR'}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="font-title text-title-sm text-light-on-surface truncate">{user?.name || 'User'}</p>
-            <p className="font-body text-body-sm text-light-on-surface-variant truncate">{user?.email}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container"
-            aria-label="Sign out"
-            title="Sign out"
-          >
-            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">logout</span>
-          </button>
-        </div>
 
         <button
           type="button"

@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, chat, documents, system
+from .api import chat, documents, system
 from .config import ROOT_DIR, settings
 from .database import init_db
 from .services.gemini import GeminiError
@@ -120,7 +120,6 @@ def json_safe(value):
     return str(value)
 
 
-app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(documents.router, prefix=settings.api_prefix)
 app.include_router(chat.router, prefix=settings.api_prefix)
 app.include_router(system.router, prefix=settings.api_prefix)

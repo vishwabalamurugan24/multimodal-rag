@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import {
-  api,
-  clearSession,
-  getStoredUser,
-  getToken,
-  setSession,
-  updateStoredUser,
-} from './api.js';
-import AuthPage from './components/AuthPage.jsx';
-import LandingPage from './components/LandingPage.jsx';
+import { api } from './api.js';
+import { truncate } from './utils.js';
 import ChatWorkspace from './components/ChatWorkspace.jsx';
 import ChatHistory from './components/ChatHistory.jsx';
 import DocumentsPage from './components/DocumentsPage.jsx';
@@ -18,8 +9,6 @@ import DocumentPreview from './components/DocumentPreview.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Toasts from './components/Toasts.jsx';
 import UploadModal from './components/UploadModal.jsx';
-import { truncate } from './utils.js';
-import GoogleCallbackPage from './components/GoogleCallbackPage.jsx';
 
 const TAB_BY_CHUNK_TYPE = {
   table: 'tables',
@@ -29,26 +18,7 @@ const TAB_BY_CHUNK_TYPE = {
   photo: 'visuals',
 };
 
-function BootScreen() {
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-gutter-md bg-light-surface">
-      <div className="inline-flex items-center justify-center w-12 h-12 rounded bg-light-primary text-light-on-primary">
-        <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">auto_stories</span>
-      </div>
-      <div className="flex flex-col items-center gap-gutter-xs">
-        <strong className="font-headline text-headline-sm text-light-on-surface">FolioMind</strong>
-        <span className="font-body text-body-sm text-light-on-surface-variant">Preparing your workspace…</span>
-      </div>
-      <Loader2 size={20} className="animate-spin text-light-primary" />
-    </div>
-  );
-}
-
 export default function App() {
-  const [token, setToken] = useState(() => getToken());
-  const [showAuth, setShowAuth] = useState(false);
-  const [user, setUser] = useState(() => getStoredUser());
-  const [authChecking, setAuthChecking] = useState(() => Boolean(getToken()));
   const [status, setStatus] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [chats, setChats] = useState([]);
@@ -96,51 +66,11 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [refreshStatus]);
 
-  const logout = useCallback(() => {
-    clearSession();
-    setToken(null);
-    setUser(null);
-    setAuthChecking(false);
-    setDocuments([]);
-    setChats([]);
-    setActiveChatId(null);
-    setActiveChat(null);
-    setSelectedDocIds([]);
-    setDraft('');
-    setMode('qa');
-    setSending(false);
-    setPending(null);
-    setUploadOpen(false);
-    setPreview(null);
-    setSidebarOpen(false);
-    setPanelOpen(false);
-    setSummarizingId(null);
-    setShowAuth(false);
-  }, []);
-
+  // Load documents and chats on mount
   useEffect(() => {
-    function onUnauthorized() {
-      if (getToken()) {
-        logout();
-        addToast('Your session expired. Please sign in again.', 'error');
-      }
-    }
-    window.addEventListener('lumina:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('lumina:unauthorized', onUnauthorized);
-  }, [logout, addToast]);
-
-  useEffect(() => {
-    if (!token) return undefined;
-    let cancelled = false;
     (async () => {
       try {
-        const me = await api.me();
-        if (cancelled) return;
-        setUser(me);
-        updateStoredUser(me);
-
         const [docs, chatList] = await Promise.all([api.listDocuments(), api.listChats()]);
-        if (cancelled) return;
         setDocuments(docs);
         setChats(chatList);
 
@@ -151,36 +81,17 @@ export default function App() {
           setSelectedDocIds((first.document_ids || []).filter((id) => readyIds.has(id)));
           try {
             const detail = await api.getChat(first.id);
-            if (!cancelled) {
-              setActiveChat(detail);
-              setSelectedDocIds((detail.document_ids || []).filter((id) => readyIds.has(id)));
-            }
+            setActiveChat(detail);
+            setSelectedDocIds((detail.document_ids || []).filter((id) => readyIds.has(id)));
           } catch {
             /* Keep the first chat selected in the sidebar; clicking retries loading. */
           }
         }
       } catch (error) {
-        if (error?.status === 401) {
-          logout();
-        } else if (!cancelled) {
-          addToast(error?.message || 'Could not load your workspace. Check that the backend is running.', 'error');
-        }
-      } finally {
-        if (!cancelled) setAuthChecking(false);
+        addToast(error?.message || 'Could not load your workspace. Check that the backend is running.', 'error');
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token, logout, addToast]);
-
-  function handleAuth(data) {
-    setSession(data.access_token, data.user);
-    setAuthChecking(true);
-    setUser(data.user);
-    setToken(data.access_token);
-    refreshStatus();
-  }
+  }, [addToast]);
 
   function upsertChat(chat) {
     setChats((previous) => [chat, ...previous.filter((item) => item.id !== chat.id)]);
@@ -243,7 +154,7 @@ export default function App() {
         previous.map((chat) => (chat.id === updated.id ? { ...chat, document_ids: updated.document_ids } : chat))
       );
     } catch (error) {
-      if (error?.status !== 401) addToast(error.message || 'Could not update the chat scope.', 'error');
+      addToast(error.message || 'Could not update the chat scope.', 'error');
     }
   }
 
@@ -420,35 +331,6 @@ export default function App() {
     }
   }
 
-  if (authChecking) return <BootScreen />;
-
-  // Show the Google callback page if we're returning from Google OAuth
-  if (window.location.pathname === '/auth/google/callback') {
-    return (
-      <>
-        <GoogleCallbackPage />
-        <Toasts toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
-
-  if (!token || !user) {
-    if (!showAuth) {
-      return (
-        <>
-          <LandingPage onGetStarted={() => setShowAuth(true)} onSignIn={() => setShowAuth(true)} />
-          <Toasts toasts={toasts} onDismiss={dismissToast} />
-        </>
-      );
-    }
-    return (
-      <>
-        <AuthPage status={status} onAuth={handleAuth} />
-        <Toasts toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
-
   return (
     <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface font-body">
       <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant px-page-margin py-gutter-md">
@@ -481,12 +363,6 @@ export default function App() {
               <span className="material-symbols-outlined text-title-lg" aria-hidden="true">upload_file</span>
               <span className="font-label text-label-lg">Upload</span>
             </button>
-            <button type="button" onClick={() => setView('settings')} className="inline-flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded-full border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container transition-colors">
-              <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-primary-container text-light-on-primary font-label text-label-md">
-                {user?.name?.slice(0, 2)?.toUpperCase() || 'AR'}
-              </span>
-              <span className="hidden sm:inline font-label text-label-md text-light-on-surface pr-gutter-xs">{user?.name || 'User'}</span>
-            </button>
           </div>
         </div>
         <div className="mt-gutter-md flex md:hidden items-center gap-gutter-xs bg-light-surface-container-low p-gutter-xs rounded border border-light-outline-variant">
@@ -512,7 +388,7 @@ export default function App() {
           summarizingId={summarizingId}
         />
       ) : view === 'settings' ? (
-        <SettingsPage user={user} onLogout={logout} onDeleteAccount={async () => { await api.deleteAccount(); logout(); }} />
+        <SettingsPage user={{ name: 'User', email: '' }} onLogout={() => {}} onDeleteAccount={() => {}} />
       ) : view === 'history' ? (
         <ChatHistory
           chats={chats}
@@ -527,7 +403,7 @@ export default function App() {
           <Sidebar
             open={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
-            user={user}
+            user={{ name: 'User', email: '' }}
             documents={documents}
             chats={chats}
             activeChatId={activeChatId}
@@ -538,7 +414,6 @@ export default function App() {
             onPreviewDocument={(doc, page) => handleOpenPreview(doc, page)}
             onDeleteDocument={handleDeleteDocument}
             onSummarizeDocument={handleSummarize}
-            onLogout={logout}
             summarizingId={summarizingId}
           />
         </div>
