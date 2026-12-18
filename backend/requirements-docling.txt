@@ -1,0 +1,5 @@
+# Optional: Docling layout-aware document conversion.
+# Install after the core requirements:  pip install -r backend/requirements-docling.txt
+# Then set ENABLE_DOCLING=true in .env. Docling is large and downloads layout models on first use.
+-r requirements.txt
+docling>=2.0
