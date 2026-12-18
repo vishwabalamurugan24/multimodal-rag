@@ -22,13 +22,19 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(raw, bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 
-def verify_password(password: str, password_hash: str) -> bool:
+def verify_password(password: str, password_hash: str | None) -> bool:
+    """Return True only when the password matches a stored hash.
+
+    Accounts created with Google sign-in have no password hash. They must not match any password.
+    """
+    if not password_hash:
+        return False
     try:
         raw = password.encode("utf-8")
         if len(raw) > BCRYPT_MAX_BYTES:
             return False
         return bcrypt.checkpw(raw, password_hash.encode("utf-8"))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
         return False
 
 

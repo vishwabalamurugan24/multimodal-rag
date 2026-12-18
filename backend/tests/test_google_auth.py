@@ -45,6 +45,36 @@ def test_google_login_reuses_account_on_second_sign_in(fresh_db):
     assert count == 1
 
 
+def test_google_only_user_cannot_login_with_password(fresh_db):
+    """A user who signed in only with Google has no password and must get a clean 401."""
+    created = auth_service.google_login(_google_data())
+
+    with pytest.raises(AuthError) as exc_info:
+        auth_service.login(LoginRequest(email="asha@example.com", password="any-password1"))
+
+    assert exc_info.value.status_code == 401
+    assert "Google sign-in" in exc_info.value.message
+    # No token must be issued.
+    assert created.access_token
+
+
+def test_google_only_password_login_returns_401_over_http(fresh_db):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    auth_service.google_login(_google_data())
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/auth/login",
+            json={"email": "asha@example.com", "password": "any-password1"},
+        )
+
+    assert response.status_code == 401
+    assert "Google sign-in" in response.json()["detail"]
+
+
 def test_google_login_links_existing_email_account(fresh_db):
     registered = auth_service.register(
         RegisterRequest(name="Asha Rao", email="asha@example.com", password="strongpass1")

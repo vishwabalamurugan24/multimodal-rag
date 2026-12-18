@@ -67,7 +67,12 @@ def delete_account(user_id: str) -> None:
 def login(payload: LoginRequest) -> AuthResponse:
     with db() as conn:
         row = conn.execute("SELECT * FROM users WHERE email = ?", (payload.email,)).fetchone()
-    if row is None or not verify_password(payload.password, row["password_hash"]):
+    if row is None:
+        raise AuthError("Incorrect email or password.", 401)
+    if not row["password_hash"]:
+        # Account was created with Google sign-in and has no password.
+        raise AuthError("This account uses Google sign-in. Use Continue with Google to sign in.", 401)
+    if not verify_password(payload.password, row["password_hash"]):
         raise AuthError("Incorrect email or password.", 401)
     user = UserOut(id=row["id"], name=row["name"], email=row["email"], created_at=row["created_at"])
     return AuthResponse(access_token=create_access_token(row["id"]), user=user)

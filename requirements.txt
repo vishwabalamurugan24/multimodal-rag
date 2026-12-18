@@ -1,0 +1,2 @@
+# Root-level shortcut. The real dependency list is backend/requirements.txt.
+-r backend/requirements.txt
