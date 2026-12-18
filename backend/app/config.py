@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = 25
 
     # Vector store
-    chroma_collection: str = "rag_chunks"
+    chroma_collection: str = "multimodal_documents"
 
     # Embeddings
     embedding_model: str = "all-MiniLM-L6-v2"
@@ -94,7 +94,11 @@ class Settings(BaseSettings):
 
     @property
     def chroma_path(self) -> Path:
-        return self.data_path / "chroma"
+        return self.data_path / "chroma_db"
+
+    @property
+    def extracted_path(self) -> Path:
+        return self.data_path / "extracted"
 
     @property
     def db_path(self) -> Path:
@@ -154,6 +158,7 @@ class Settings(BaseSettings):
             self.previews_path,
             self.images_path,
             self.chroma_path,
+            self.extracted_path,
         ):
             path.mkdir(parents=True, exist_ok=True)
 

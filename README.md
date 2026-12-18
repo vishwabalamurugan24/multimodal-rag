@@ -16,6 +16,17 @@ ChromaDB, and answers questions with Groq (default) or Gemini using only retriev
 - Chat history and multi-document scoping.
 - React SaaS dashboard with document preview and evidence panel.
 
+## Data location
+
+All runtime data lives under one folder: `DATA_DIR` (default `./data`).
+
+- `DATA_DIR/uploads`: uploaded files
+- `DATA_DIR/chroma_db`: ChromaDB vector database
+- `DATA_DIR/extracted`: extracted text and page previews
+- `DATA_DIR/app.db`: SQLite database
+
+On Render, set `DATA_DIR=/var/data` and attach a persistent disk at `/var/data`.
+
 ## Architecture
 
 ```
@@ -30,8 +41,8 @@ FastAPI backend
    |- System status
    |
    |- SQLite (users, documents, pages, chunks, chats, messages)
-   |- ChromaDB (rag_chunks, cosine)
-   |- Local files (uploads/, previews/, images/, chroma/)
+   |- ChromaDB (multimodal_documents, cosine)
+   |- Local files (uploads/, previews/, images/, extracted/, chroma_db/)
 ```
 
 Retrieval pipeline:
@@ -178,7 +189,7 @@ by default); otherwise it downloads Sentence Transformers. Set `EMBEDDING_BACKEN
 ## Database design
 
 SQLite tables: `users`, `documents`, `pages`, `chunks`, `chats`, `messages`.
-ChromaDB collection `rag_chunks` (cosine space) stores chunk embeddings with metadata
+ChromaDB collection `multimodal_documents` (cosine space) stores chunk embeddings with metadata
 (`user_id`, `document_id`, `page_number`, `chunk_type`).
 
 ## Security
