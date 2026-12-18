@@ -1,6 +1,18 @@
 const TOKEN_KEY = 'lumina_token';
 const USER_KEY = 'lumina_user';
-const BASE = '/api';
+function resolveApiBase() {
+  const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!configured) return '/api';
+  try {
+    const url = new URL(configured);
+    if (url.pathname === '' || url.pathname === '/') return `${url.origin}/api`;
+  } catch {
+    /* Keep the configured value as-is. */
+  }
+  return configured;
+}
+
+const BASE = resolveApiBase();
 
 export class ApiError extends Error {
   constructor(message, status = 0) {
