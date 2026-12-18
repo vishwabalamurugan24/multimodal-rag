@@ -388,7 +388,7 @@ export default function App() {
           summarizingId={summarizingId}
         />
       ) : view === 'settings' ? (
-        <SettingsPage user={{ name: 'User', email: '' }} onLogout={() => {}} onDeleteAccount={() => {}} />
+        <SettingsPage />
       ) : view === 'history' ? (
         <ChatHistory
           chats={chats}
@@ -403,7 +403,6 @@ export default function App() {
           <Sidebar
             open={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
-            user={{ name: 'User', email: '' }}
             documents={documents}
             chats={chats}
             activeChatId={activeChatId}

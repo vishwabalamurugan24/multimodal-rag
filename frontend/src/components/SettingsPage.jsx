@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export default function SettingsPage({ user, onLogout, onDeleteAccount }) {
+export default function SettingsPage({ user }) {
   const [name, setName] = useState(user?.name || '');
   const [saved, setSaved] = useState(false);
 
