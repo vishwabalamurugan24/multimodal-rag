@@ -1,6 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Upload, X, CheckCircle2, AlertCircle, FileText, Eye } from 'lucide-react';
-import { uploadDocument } from '../api.js';
+import { api, uploadDocument } from '../api.js';
+
+const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+async function waitForDocument(documentId) {
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await sleep(2000);
+    try {
+      const doc = await api.getDocument(documentId);
+      if (doc.status === 'ready' || doc.status === 'failed') return doc;
+    } catch {
+      /* Retry on a small network error until the deadline. */
+    }
+  }
+  throw new Error('Processing is taking too long. Check My Documents for the status.');
+}
 import { formatBytes, truncate } from '../utils.js';
 
 const FALLBACK_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tiff', '.tif', '.txt', '.md', '.markdown'];
@@ -94,9 +110,13 @@ export default function UploadModal({ open, onClose, onUploaded, onPreview, stat
     for (const item of pending) {
       updateItem(item.id, { status: 'uploading', progress: 0, error: '' });
       try {
-        const doc = await uploadDocument(item.file, {
+        let doc = await uploadDocument(item.file, {
           onProgress: (progress) => updateItem(item.id, { progress }),
         });
+        if (doc.status === 'processing') {
+          updateItem(item.id, { progress: 100, doc });
+          doc = await waitForDocument(doc.id);
+        }
         if (doc.status === 'ready') {
           updateItem(item.id, { status: 'ready', progress: 100, doc });
         } else {

@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -40,6 +40,7 @@ class SupabaseUploadRequest(BaseModel):
 @router.post("/upload", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     request: Request,
+    background_tasks: BackgroundTasks,
     file: UploadFile | None = File(default=None),
     user: dict = Depends(get_current_user),
 ) -> DocumentOut:
@@ -145,8 +146,14 @@ async def upload_document(
             (document_id, user["id"], filename, ext.lstrip("."), size, now, now),
         )
 
-    await document_service.ingest_document(
-        document_id=document_id, user_id=user["id"], file_path=final_path, filename=filename, ext=ext
+    # Process the file after the response is sent so slow files do not hit proxy timeouts.
+    background_tasks.add_task(
+        document_service.ingest_document,
+        document_id=document_id,
+        user_id=user["id"],
+        file_path=final_path,
+        filename=filename,
+        ext=ext,
     )
     document = document_service.get_document(document_id, user["id"])
     if document is None:
