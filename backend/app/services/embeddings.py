@@ -24,6 +24,31 @@ def _resolve_onnx_dir() -> Path:
     return DEFAULT_ONNX_DIR
 
 
+def _onnx_files_present(directory: Path) -> bool:
+    return (directory / "model.onnx").exists() and (directory / "tokenizer.json").exists()
+
+
+def _ensure_onnx_files(directory: Path) -> Path:
+    """Download the small MiniLM ONNX model when it is missing.
+
+    The ONNX backend uses much less memory than PyTorch, so it is the safe default
+    for small hosts such as Render's free tier.
+    """
+    if _onnx_files_present(directory):
+        return directory
+    try:
+        from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+        ONNXMiniLM_L6_V2()._download_model_if_not_exists()
+        chroma_dir = ONNXMiniLM_L6_V2.DOWNLOAD_PATH / ONNXMiniLM_L6_V2.EXTRACTED_FOLDER_NAME
+        if _onnx_files_present(chroma_dir):
+            logger.info("Downloaded ONNX embedding model to %s", chroma_dir)
+            return chroma_dir
+    except Exception as exc:
+        logger.info("Could not download the ONNX embedding model: %s", exc)
+    return directory
+
+
 class _OnnxBackend:
     def __init__(self, model_dir: Path) -> None:
         self.model_dir = model_dir
@@ -97,14 +122,27 @@ class EmbeddingService:
     def _load(self):
         backend_setting = (settings.embedding_backend or "auto").strip().lower()
 
-        if backend_setting == "onnx":
-            d = _resolve_onnx_dir()
-            backend = _OnnxBackend(d)
-            self._backend_type = "onnx_fallback"
-            self._backend = backend
-            self._load_error = None
-            logger.info("Embedding backend: ONNX fallback (%s)", d)
-            return
+        # ONNX first: it needs far less memory than PyTorch (sentence-transformers).
+        if backend_setting in ("auto", "onnx"):
+            onnx_dir = _resolve_onnx_dir()
+            if not _onnx_files_present(onnx_dir):
+                onnx_dir = _ensure_onnx_files(onnx_dir)
+            if _onnx_files_present(onnx_dir):
+                try:
+                    backend = _OnnxBackend(onnx_dir)
+                    self._backend_type = "onnx_fallback"
+                    self._backend = backend
+                    self._load_error = None
+                    logger.info("Embedding backend: ONNX (%s)", onnx_dir)
+                    return
+                except Exception as exc:
+                    if backend_setting == "onnx":
+                        raise
+                    logger.warning("ONNX backend failed to load: %s", exc)
+            elif backend_setting == "onnx":
+                raise FileNotFoundError("ONNX model files are missing in %s" % onnx_dir)
+            else:
+                logger.info("ONNX model files are not available in %s", onnx_dir)
 
         if backend_setting == "sentence_transformers":
             from sentence_transformers import SentenceTransformer
@@ -125,18 +163,6 @@ class EmbeddingService:
             return
         except Exception as exc:
             logger.info("No locally cached Sentence Transformers model: %s", exc)
-
-        onnx_dir = _resolve_onnx_dir()
-        if (onnx_dir / "model.onnx").exists() and (onnx_dir / "tokenizer.json").exists():
-            try:
-                backend = _OnnxBackend(onnx_dir)
-                self._backend_type = "onnx_fallback"
-                self._backend = backend
-                self._load_error = None
-                logger.info("Embedding backend: ONNX fallback (%s)", onnx_dir)
-                return
-            except Exception as exc:
-                logger.warning("ONNX fallback failed to load: %s", exc)
 
         from sentence_transformers import SentenceTransformer
 
