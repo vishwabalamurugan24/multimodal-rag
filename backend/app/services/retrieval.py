@@ -150,7 +150,7 @@ def ready_documents(user_id: str, document_ids: list[str] | None = None) -> dict
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, filename FROM documents WHERE user_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 100",
+                "SELECT id, filename FROM documents WHERE user_id = ? AND status = 'ready' ORDER BY created_at DESC",
                 (user_id,),
             ).fetchall()
     return {row["id"]: row["filename"] for row in rows}

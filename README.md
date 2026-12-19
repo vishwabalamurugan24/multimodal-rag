@@ -35,8 +35,8 @@ redeploy and restart. To keep uploads and chats, attach a Render persistent disk
 Render persistent disks need a paid instance type (Starter or higher) and cost $0.25 per GB per month.
 The repo also has a `render.yaml` Blueprint that defines the same disk for Blueprint-managed services.
 
-Check `GET /api/system/status`: `data_dir` shows the folder in use and `persistent_storage` is `true`
-only when `DATA_DIR` is a separate mount (the disk is attached).
+Check `GET /api/system/status`: `data_dir` shows the folder in use. Data persists when `DATA_DIR`
+points at a mounted volume or host folder; otherwise it is lost on redeploy.
 
 ## Deploy on an Oracle Cloud Always Free VM
 
@@ -86,8 +86,7 @@ permanent disk. The repo has a `docker-compose.yml` that mounts a host folder at
    To keep the data in another folder, set `DATA_HOST_PATH=/some/path` in `.env` or in the
    shell before `docker compose up`.
 7. **Check**: open `http://<PUBLIC_IP>/` and `http://<PUBLIC_IP>/api/system/status`.
-   `data_dir` must be `/var/data` and `persistent_storage` must be `true`.
-   Upload a file, then run `docker compose restart` and confirm the file is still listed.
+   `data_dir` must be `/var/data`. Upload a file, then run `docker compose restart` and confirm the file is still listed.
 8. **Update the app** without losing data:
    ```
    git pull
@@ -113,7 +112,7 @@ Railway can build the same Docker image and keeps a volume across redeploys.
    - `ALLOWED_ORIGINS` if the frontend runs on another domain (for example Vercel)
    Railway sets `PORT` itself; do not change it.
 4. Deploy. Open `https://<your-service>.up.railway.app/api/system/status`.
-   `data_dir` must be `/var/data` and `persistent_storage` must be `true`.
+   `data_dir` must be `/var/data`.
 5. Upload a test file, then redeploy from the Railway dashboard and confirm the file is still listed.
 
 Notes:

@@ -2,14 +2,11 @@
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from pathlib import Path
 
-import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
 
 from ..config import get_settings
 from ..database import db, utcnow
@@ -32,16 +29,10 @@ def _safe_filename(raw: str | None) -> str:
     return name
 
 
-class SupabaseUploadRequest(BaseModel):
-    filename: str
-    supabase_url: str
-
-
 @router.post("/upload", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
 async def upload_document(
-    request: Request,
     background_tasks: BackgroundTasks,
-    file: UploadFile | None = File(default=None),
+    file: UploadFile = File(...),
     user: dict = Depends(get_current_user),
 ) -> DocumentOut:
     cfg = get_settings()
@@ -49,23 +40,7 @@ async def upload_document(
     document_id = uuid.uuid4().hex
     cfg.ensure_dirs()
 
-    raw_filename: str | None = None
-    supabase_url: str | None = None
-    if file is not None:
-        raw_filename = file.filename
-    else:
-        # JSON body: the browser already stored the file in Supabase Storage.
-        try:
-            payload = SupabaseUploadRequest(**(await request.json()))
-        except Exception as exc:
-            raise HTTPException(
-                status_code=400,
-                detail="Send the file as multipart 'file', or send JSON with 'filename' and 'supabase_url'.",
-            ) from exc
-        raw_filename = payload.filename
-        supabase_url = payload.supabase_url.strip()
-
-    filename = _safe_filename(raw_filename)
+    filename = _safe_filename(file.filename)
     if not filename:
         raise HTTPException(status_code=400, detail="The file needs a name with a supported extension.")
     ext = Path(filename).suffix.lower()
@@ -79,59 +54,28 @@ async def upload_document(
     temp_path = cfg.uploads_path / f"{document_id}{ext}.part"
 
     size = 0
-    if file is not None:
-        try:
-            with temp_path.open("wb") as target:
-                while True:
-                    chunk = await file.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                    if size > max_bytes:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"File is too large. The limit is {cfg.max_upload_mb} MB.",
-                        )
-                    target.write(chunk)
-        except HTTPException:
-            temp_path.unlink(missing_ok=True)
-            raise
-        except OSError as exc:
-            temp_path.unlink(missing_ok=True)
-            logger.exception("Could not save upload")
-            raise HTTPException(status_code=500, detail="The upload could not be saved. Try again.") from exc
-        finally:
-            await file.close()
-    else:
-        if not supabase_url or not re.match(r"^https?://", supabase_url):
-            raise HTTPException(status_code=400, detail="supabase_url must be a valid http(s) URL.")
-        try:
-            async with httpx.AsyncClient(follow_redirects=True, timeout=120) as client:
-                async with client.stream("GET", supabase_url) as response:
-                    if response.status_code != 200:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Could not download the file from storage (HTTP {response.status_code}).",
-                        )
-                    with temp_path.open("wb") as target:
-                        async for chunk in response.aiter_bytes(1024 * 1024):
-                            size += len(chunk)
-                            if size > max_bytes:
-                                raise HTTPException(
-                                    status_code=413,
-                                    detail=f"File is too large. The limit is {cfg.max_upload_mb} MB.",
-                                )
-                            target.write(chunk)
-        except HTTPException:
-            temp_path.unlink(missing_ok=True)
-            raise
-        except Exception as exc:
-            temp_path.unlink(missing_ok=True)
-            logger.exception("Could not download upload from storage")
-            raise HTTPException(
-                status_code=400,
-                detail="Could not download the file from storage. Check that the Supabase bucket is public.",
-            ) from exc
+    try:
+        with temp_path.open("wb") as target:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File is too large. The limit is {cfg.max_upload_mb} MB.",
+                    )
+                target.write(chunk)
+    except HTTPException:
+        temp_path.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        logger.exception("Could not save upload")
+        raise HTTPException(status_code=500, detail="The upload could not be saved. Try again.") from exc
+    finally:
+        await file.close()
 
     if size == 0:
         temp_path.unlink(missing_ok=True)

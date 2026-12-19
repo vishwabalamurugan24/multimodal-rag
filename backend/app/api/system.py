@@ -44,5 +44,4 @@ def system_status() -> SystemStatus:
         max_upload_mb=cfg.max_upload_mb,
         supported_extensions=ALLOWED_EXTENSIONS,
         data_dir=str(cfg.data_path),
-        persistent_storage=cfg.data_is_persistent,
     )

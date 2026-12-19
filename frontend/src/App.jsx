@@ -4,7 +4,6 @@ import { truncate } from './utils.js';
 import ChatWorkspace from './components/ChatWorkspace.jsx';
 import ChatHistory from './components/ChatHistory.jsx';
 import DocumentsPage from './components/DocumentsPage.jsx';
-import SettingsPage from './components/SettingsPage.jsx';
 import DocumentPreview from './components/DocumentPreview.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Toasts from './components/Toasts.jsx';
@@ -387,8 +386,6 @@ export default function App() {
           onSummarizeDocument={handleSummarize}
           summarizingId={summarizingId}
         />
-      ) : view === 'settings' ? (
-        <SettingsPage />
       ) : view === 'history' ? (
         <ChatHistory
           chats={chats}

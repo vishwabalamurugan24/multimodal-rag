@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Upload, X, CheckCircle2, AlertCircle, FileText, Eye } from 'lucide-react';
 import { api, uploadDocument } from '../api.js';
+import { formatBytes, truncate } from '../utils.js';
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -17,7 +18,6 @@ async function waitForDocument(documentId) {
   }
   throw new Error('Processing is taking too long. Check My Documents for the status.');
 }
-import { formatBytes, truncate } from '../utils.js';
 
 const FALLBACK_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tiff', '.tif', '.txt', '.md', '.markdown'];
 

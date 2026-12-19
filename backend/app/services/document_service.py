@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 import uuid
 from collections import Counter
 from pathlib import Path
@@ -56,6 +57,31 @@ def _cleanup_partial(document_id: str, user_id: str) -> None:
     with db() as conn:
         conn.execute("DELETE FROM chunks WHERE document_id = ? AND user_id = ?", (document_id, user_id))
         conn.execute("DELETE FROM pages WHERE document_id = ?", (document_id,))
+
+
+def recover_interrupted_ingestion() -> int:
+    """Mark documents left in 'processing' by an interrupted run as failed."""
+    with db() as conn:
+        rows = conn.execute("SELECT id, user_id FROM documents WHERE status = 'processing'").fetchall()
+    recovered = 0
+    for row in rows:
+        document_id = row["id"]
+        user_id = row["user_id"]
+        try:
+            _cleanup_partial(document_id, user_id)
+        except Exception:
+            logger.exception("Cleanup failed for interrupted document %s", document_id)
+        try:
+            _update_status(
+                document_id, user_id, "failed",
+                error="Processing was interrupted by a server restart.", page_count=0, chunk_count=0,
+            )
+            recovered += 1
+        except Exception:
+            logger.exception("Could not mark interrupted document %s as failed", document_id)
+    if recovered:
+        logger.warning("Recovered %d interrupted document(s) as failed.", recovered)
+    return recovered
 
 
 async def ingest_document(
@@ -275,8 +301,7 @@ def delete_document(document_id: str, user_id: str) -> bool:
     vector_store.delete_document(user_id, document_id)
     with db() as conn:
         conn.execute("DELETE FROM documents WHERE id = ? AND user_id = ?", (document_id, user_id))
-    uploaded = cfg.uploads_path / f"{document_id}{Path(row['filename']).suffix.lower()}"
-    for path in (uploaded,):
+    for path in cfg.uploads_path.glob(f"{document_id}.*"):
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:
@@ -284,10 +309,7 @@ def delete_document(document_id: str, user_id: str) -> bool:
     for directory in (cfg.previews_path / document_id, cfg.images_path / document_id):
         try:
             if directory.exists():
-                for child in directory.iterdir():
-                    if child.is_file():
-                        child.unlink(missing_ok=True)
-                directory.rmdir()
+                shutil.rmtree(directory, ignore_errors=True)
         except OSError as exc:
             logger.warning("Could not remove directory %s: %s", directory, exc)
     return True

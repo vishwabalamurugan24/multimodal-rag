@@ -19,6 +19,7 @@ class VectorStore:
         self._client = None
         self._collection = None
         self._lock = threading.Lock()
+        self._count_cache: int | None = None
 
     def _ensure(self):
         if self._collection is not None:
@@ -63,6 +64,7 @@ class VectorStore:
         collection = self._ensure()
         try:
             collection.upsert(ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas)
+            self._count_cache = None
         except Exception as exc:
             logger.exception("Chroma upsert failed")
             raise VectorStoreError("Could not store document embeddings in the vector database.") from exc
@@ -77,7 +79,7 @@ class VectorStore:
     ) -> list[dict[str, Any]]:
         collection = self._ensure()
         try:
-            total = collection.count()
+            total = self.count()
             if total == 0:
                 return []
             result = collection.query(
@@ -113,6 +115,7 @@ class VectorStore:
         try:
             collection = self._ensure()
             collection.delete(where={"$and": [{"user_id": user_id}, {"document_id": document_id}]})
+            self._count_cache = None
         except Exception as exc:
             logger.warning("Could not delete vectors for document %s: %s", document_id, exc)
 
@@ -123,12 +126,17 @@ class VectorStore:
             collection = self._ensure()
             for start in range(0, len(ids), 500):
                 collection.delete(ids=ids[start : start + 500])
+            self._count_cache = None
         except Exception as exc:
             logger.warning("Could not delete %d vectors: %s", len(ids), exc)
 
     def count(self) -> int:
+        if self._count_cache is not None:
+            return self._count_cache
         try:
-            return int(self._ensure().count())
+            value = int(self._ensure().count())
+            self._count_cache = value
+            return value
         except Exception:
             return 0
 
