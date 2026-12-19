@@ -93,27 +93,36 @@ export async function fetchDocumentPreview(documentId, page = 1) {
   return response.blob();
 }
 
-export async function uploadDocument(file, { onProgress } = {}) {
-  const { createClient } = await import('@supabase/supabase-js')
-  const supa = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
+export function uploadDocument(file, { onProgress } = {}) {
+  // Upload the file directly to the backend as multipart form data.
+  const form = new FormData()
+  form.append('file', file, file.name)
 
-  // 1️⃣ Upload file to Supabase Storage
-  const { data: uploadData, error: uploadError } = await supa.storage.from('uploads').upload(file.name, file, { cacheControl: 'max-age=3600', upsert: true })
-  if (uploadError) throw new ApiError(uploadError.message, 0)
-
-  // 2️⃣ Get public URL so the backend can fetch it
-  const { data: { publicUrl } } = supa.storage.from('uploads').getPublicUrl(uploadData.path)
-
-  // 3️⃣ Call the backend /documents/upload endpoint so it can extract text, chunk, embed
-  const backendRes = await fetch(`${BASE}/documents/upload`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename: file.name, supabase_url: publicUrl })
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${BASE}/documents/upload`)
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100))
+      }
+    }
+    xhr.onerror = () => {
+      reject(new ApiError('Cannot reach the backend. Make sure the FastAPI server is running on port 8000.', 0))
+    }
+    xhr.onload = () => {
+      let data = null
+      try {
+        data = JSON.parse(xhr.responseText)
+      } catch {
+        data = null
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100)
+        resolve(data)
+        return
+      }
+      reject(new ApiError(pickDetail(data, `Upload failed (HTTP ${xhr.status}).`), xhr.status))
+    }
+    xhr.send(form)
   })
-  if (!backendRes.ok) {
-    const be = await backendRes.json().catch(() => {})
-    throw new ApiError(be.detail || 'Backend upload failed', backendRes.status)
-  }
-  const doc = await backendRes.json()
-  return doc
 }
