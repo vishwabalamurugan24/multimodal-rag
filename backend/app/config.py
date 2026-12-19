@@ -1,6 +1,7 @@
 """Application settings loaded from environment / .env files."""
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -92,6 +93,18 @@ class Settings(BaseSettings):
     @property
     def db_path(self) -> Path:
         return self.data_path / "app.db"
+
+    @property
+    def data_is_persistent(self) -> bool:
+        """True when DATA_DIR is a separate mount (for example a Render disk).
+
+        Without a mount, the data folder is part of the container filesystem and
+        is lost on every deploy or restart.
+        """
+        try:
+            return os.path.ismount(self.data_path)
+        except OSError:
+            return False
 
     @property
     def llm_provider_name(self) -> str:

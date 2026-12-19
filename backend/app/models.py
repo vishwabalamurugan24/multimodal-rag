@@ -132,3 +132,5 @@ class SystemStatus(BaseModel):
     vector_count: int
     max_upload_mb: int
     supported_extensions: list[str]
+    data_dir: str = ""
+    persistent_storage: bool = False

@@ -24,7 +24,19 @@ All runtime data lives under one folder: `DATA_DIR` (default `./data`).
 - `DATA_DIR/extracted`: extracted text and page previews
 - `DATA_DIR/app.db`: SQLite database
 
-On Render, set `DATA_DIR=/var/data` and attach a persistent disk at `/var/data`.
+On Render, the Docker image sets `DATA_DIR=/var/data`, but the container filesystem is wiped on every
+redeploy and restart. To keep uploads and chats, attach a Render persistent disk at `/var/data`:
+
+1. Open the service in the Render Dashboard.
+2. Go to **Disk** and click **Add Disk**.
+3. Set **Mount path** to `/var/data`, size `1 GB` (or more), and save.
+4. Redeploy the service.
+
+Render persistent disks need a paid instance type (Starter or higher) and cost $0.25 per GB per month.
+The repo also has a `render.yaml` Blueprint that defines the same disk for Blueprint-managed services.
+
+Check `GET /api/system/status`: `data_dir` shows the folder in use and `persistent_storage` is `true`
+only when `DATA_DIR` is a separate mount (the disk is attached).
 
 ## Architecture
 

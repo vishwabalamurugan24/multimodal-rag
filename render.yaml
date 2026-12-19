@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: multimodal-rag-rjq9
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        sync: false
+      - key: GROQ_VISION_MODEL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+    disk:
+      name: foliomind-data
+      mountPath: /var/data
+      sizeGB: 1
