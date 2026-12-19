@@ -70,8 +70,8 @@ export default function App() {
     (async () => {
       try {
         const [docs, chatList] = await Promise.all([api.listDocuments(), api.listChats()]);
-        setDocuments(docs);
-        setChats(chatList);
+        setDocuments(Array.isArray(docs) ? docs : []);
+        setChats(Array.isArray(chatList) ? chatList : []);
 
         if (chatList.length > 0) {
           const first = chatList[0];
