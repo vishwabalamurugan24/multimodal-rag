@@ -40,7 +40,6 @@ def system_status() -> SystemStatus:
         tesseract_configured=bool(resolve_tesseract_cmd()),
         docling_available=importlib.util.find_spec("docling") is not None,
         docling_enabled=cfg.enable_docling,
-        google_configured=cfg.google_configured,
         vector_count=vector_store.count(),
         max_upload_mb=cfg.max_upload_mb,
         supported_extensions=ALLOWED_EXTENSIONS,

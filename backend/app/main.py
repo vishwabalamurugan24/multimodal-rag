@@ -49,8 +49,6 @@ async def lifespan(_: FastAPI):
             "%s is not set. Ingestion and retrieval work, but AI answers and vision analysis are disabled.",
             settings.api_key_env_name,
         )
-    if settings.jwt_secret.startswith("change-me"):
-        logger.warning("JWT_SECRET still uses the development default. Change it in .env before deployment.")
     yield
 
 

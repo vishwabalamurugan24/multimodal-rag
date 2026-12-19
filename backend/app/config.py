@@ -36,11 +36,6 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_vision_model: str = ""
 
-    # Security
-    jwt_secret: str = "change-me-to-a-long-random-secret-string-for-local-development"
-    jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 7 * 24 * 60
-
     # Storage
     data_dir: str = ""
     max_upload_mb: int = 25
@@ -69,12 +64,6 @@ class Settings(BaseSettings):
 
     # CORS
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
-
-    # Google OAuth (optional; when GOOGLE_CLIENT_ID is set, "Continue with Google" becomes active)
-    google_client_id: str = ""
-    google_client_secret: str = ""
-    google_redirect_uri: str = "http://localhost:5173/auth/google/callback"
-    google_scope: str = "openid email profile"
 
     @property
     def data_path(self) -> Path:
@@ -124,10 +113,6 @@ class Settings(BaseSettings):
     @property
     def gemini_configured(self) -> bool:
         return bool(self.gemini_api_key.strip())
-
-    @property
-    def google_configured(self) -> bool:
-        return bool(self.google_client_id.strip()) and bool(self.google_client_secret.strip())
 
     @property
     def llm_api_key(self) -> str:

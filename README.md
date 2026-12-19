@@ -6,7 +6,6 @@ ChromaDB, and answers questions with Groq (default) or Gemini using only retriev
 
 ## Features
 
-- Registration and login with JWT.
 - Upload PDF, image and text files (drag-and-drop, progress bar).
 - Multimodal extraction: PyMuPDF text, pdfplumber tables, Tesseract OCR, AI vision (Groq or Gemini) for images/charts/diagrams.
 - Optional Docling enrichment.
@@ -35,7 +34,6 @@ Browser (React/Vite)
    | HTTP /api
    v
 FastAPI backend
-   |- Auth (JWT + bcrypt)
    |- Documents: upload -> extract -> chunk -> embed -> ChromaDB + SQLite
    |- Chat: scope -> retrieve (hybrid) -> AI answer (Groq/Gemini) -> citations
    |- System status
@@ -64,14 +62,13 @@ Retrieval pipeline:
 ├── README.md
 ├── backend/
 │   ├── app/
-│   │   ├── api/         (auth, documents, chat, system routes)
-│   │   ├── services/    (extraction, ocr, vision, gemini, llm, chunking, embeddings, vector_store, retrieval, document_service, auth_service, chat_service)
+│   │   ├── api/         (documents, chat, system routes)
+│   │   ├── services/    (extraction, ocr, vision, gemini, llm, chunking, embeddings, vector_store, retrieval, document_service, chat_service)
 │   │   ├── config.py
 │   │   ├── database.py
 │   │   ├── dependencies.py
 │   │   ├── main.py
 │   │   ├── models.py
-│   │   ├── security.py
 │   │   └── serializers.py
 │   ├── tests/
 │   ├── requirements.txt
@@ -105,7 +102,7 @@ Optional:
    copy .env.example .env
    ```
 
-   Edit `.env` and set at least `JWT_SECRET` (use a long random string). Set `GROQ_API_KEY` (default) or `GEMINI_API_KEY` (with `LLM_PROVIDER=gemini`) if you want AI answers.
+   Edit `.env` and set `GROQ_API_KEY` (default) or `GEMINI_API_KEY` (with `LLM_PROVIDER=gemini`) if you want AI answers.
 
 2. Create a virtual environment and install backend dependencies:
 
@@ -176,9 +173,6 @@ by default); otherwise it downloads Sentence Transformers. Set `EMBEDDING_BACKEN
 
 - `GET /health`
 - `GET /system/status`
-- `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `DELETE /auth/me`
-- `GET /auth/google/login` (returns Google OAuth URL)
-- `GET /auth/google/callback?code=...` (exchanges code for session)
 - `GET /documents`, `GET /documents/{id}`, `DELETE /documents/{id}`
 - `POST /documents/upload` (multipart)
 - `GET /documents/{id}/preview?page=1`
@@ -194,25 +188,8 @@ ChromaDB collection `multimodal_documents` (cosine space) stores chunk embedding
 
 ## Security
 
-- Passwords hashed with bcrypt.
-- JWT bearer tokens with configurable expiry.
 - API keys only in backend environment, never in frontend code.
-- User-scoped data access in all queries.
-
-## Google sign-in (optional)
-
-To enable "Continue with Google" on the sign-in page:
-
-1. Go to https://console.cloud.google.com/apis/credentials and create an OAuth 2.0 Client ID (Web application type).
-2. Add the authorised redirect URI: `http://localhost:5173/auth/google/callback` (for local development).
-3. Copy the Client ID and Client Secret into `.env`:
-   ```
-   GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-   GOOGLE_CLIENT_SECRET=your-client-secret
-   ```
-4. Restart the backend. The "Continue with Google" button on the auth page will become active.
-
-When Google sign-in is enabled, existing users can still sign in with email and password. New users who sign in with Google get an account created automatically (without a password).
+- The site is open without login. All data belongs to one anonymous local user.
 
 ## Tests
 
@@ -223,7 +200,7 @@ cd backend
 python -m pytest -q
 ```
 
-32 tests cover chunking, retrieval (BM25/RRF/tokenization), security and auth validation.
+Backend tests cover chunking, retrieval (BM25/RRF/tokenization), chat schemas and chat service.
 
 Frontend:
 
@@ -239,5 +216,5 @@ npm run build
 - Docling is not installed or tested.
 - The UI was loaded in a browser and rendered without console errors. A full interactive walkthrough was not performed.
 - Embeddings run through a cached ONNX MiniLM fallback because a Sentence Transformers model was not cached; dimension is 384.
-- Live smoke test passed: register, login, upload a 2-page PDF, ready status, 2 chunks, preview image, system status, chat creation, retrieval (chunks found), delete. Answer generation could not be verified without a Gemini key.
+- Live smoke test passed: upload a 2-page PDF, ready status, 2 chunks, preview image, system status, chat creation, retrieval (chunks found), delete. Answer generation could not be verified without a Gemini key.
 - No git repository was initialized; this is a plain folder.
