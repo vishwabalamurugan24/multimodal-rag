@@ -98,6 +98,29 @@ permanent disk. The repo has a `docker-compose.yml` that mounts a host folder at
 If the browser is slow on first use, the VM is downloading the embedding model; later starts
 reuse the copy inside the container.
 
+## Deploy on Railway (free tier)
+
+Railway can build the same Docker image and keeps a volume across redeploys.
+
+1. Go to https://railway.com and create a project from this GitHub repo.
+2. Railway detects the `Dockerfile` and builds the image. Add a Volume to the service:
+   - Mount path: `/var/data`
+   - Size: `0.5 GB` on the free plan (more on paid plans)
+3. Set these Variables in the service:
+   - `DATA_DIR=/var/data`
+   - `GROQ_API_KEY` (and `GROQ_MODEL`, `GROQ_VISION_MODEL` if you changed them)
+   - `LLM_PROVIDER` / `GEMINI_API_KEY` if you use Gemini
+   - `ALLOWED_ORIGINS` if the frontend runs on another domain (for example Vercel)
+   Railway sets `PORT` itself; do not change it.
+4. Deploy. Open `https://<your-service>.up.railway.app/api/system/status`.
+   `data_dir` must be `/var/data` and `persistent_storage` must be `true`.
+5. Upload a test file, then redeploy from the Railway dashboard and confirm the file is still listed.
+
+Notes:
+- The free plan gives about $5 of usage per month and the service sleeps after 5 to 10 minutes without traffic.
+- The free volume is 0.5 GB. Upgrade the plan for more space.
+- The first build takes several minutes.
+
 ## Architecture
 
 ```
