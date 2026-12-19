@@ -44,7 +44,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     response = await fetch(`${BASE}${path}`, { method, headers, body: payload, signal });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ApiError('Cannot reach the backend. Make sure the FastAPI server is running on port 8000.', 0);
+    throw new ApiError('Cannot reach the backend. Please try again.', 0);
   }
 
   let data = null;
@@ -107,7 +107,7 @@ export function uploadDocument(file, { onProgress } = {}) {
       }
     }
     xhr.onerror = () => {
-      reject(new ApiError('Cannot reach the backend. Make sure the FastAPI server is running on port 8000.', 0))
+      reject(new ApiError('Cannot reach the backend. Please try again.', 0))
     }
     xhr.onload = () => {
       let data = null
