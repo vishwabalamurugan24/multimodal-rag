@@ -35,8 +35,9 @@ COPY main.py ./
 COPY backend/app ./backend/app
 COPY --from=frontend /build/frontend/dist ./frontend/dist
 
+# /var/data is only persistent when a Render disk is mounted there.
+# Do not use Dockerfile VOLUME: it creates a throwaway anonymous volume.
 RUN mkdir -p /var/data
-VOLUME ["/var/data"]
 
 EXPOSE 10000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]
