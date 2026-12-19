@@ -1,0 +1,29 @@
+# Run the FolioMind backend on a VM (for example an Oracle Cloud Always Free VM).
+#
+#   docker compose up -d --build
+#
+# DATA_DIR is a host folder mounted at /var/data, so uploads, SQLite and ChromaDB
+# stay on the VM disk across container restarts, redeploys and rebuilds.
+# Override the host folder with DATA_HOST_PATH if you want another path.
+
+services:
+  foliomind:
+    build: .
+    image: foliomind-backend:latest
+    container_name: foliomind
+    restart: unless-stopped
+    ports:
+      - "80:10000"
+    environment:
+      DATA_DIR: /var/data
+      PORT: "10000"
+    env_file:
+      - .env
+    volumes:
+      - ${DATA_HOST_PATH:-/home/ubuntu/foliomind-data}:/var/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s

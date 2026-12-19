@@ -38,6 +38,66 @@ The repo also has a `render.yaml` Blueprint that defines the same disk for Bluep
 Check `GET /api/system/status`: `data_dir` shows the folder in use and `persistent_storage` is `true`
 only when `DATA_DIR` is a separate mount (the disk is attached).
 
+## Deploy on an Oracle Cloud Always Free VM
+
+Render Free has no disk, so uploads are lost on restart. An Oracle Cloud Always Free VM has its own
+permanent disk. The repo has a `docker-compose.yml` that mounts a host folder at `/var/data`
+(`DATA_DIR`), so uploads, SQLite and ChromaDB survive restarts, rebuilds and reboots.
+
+1. **Create the VM** in the Oracle Cloud console: Compute → Instances → Create instance.
+   - Image: Ubuntu 22.04 or 24.04.
+   - Shape: `VM.Standard.E2.1.Micro` (Always Free, 1 GB RAM).
+   - Add your SSH public key and create the instance. Note the public IP address.
+2. **Open port 80** in the Oracle network: VCN → Security Lists → Default Security List →
+   Add Ingress Rule: source `0.0.0.0/0`, protocol TCP, destination port `80`.
+3. **Connect** with SSH and allow port 80 in the VM firewall. Also add a 2 GB swap file,
+   because the free micro shape has only 1 GB RAM:
+   ```
+   ssh ubuntu@<PUBLIC_IP>
+   sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
+   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent
+   sudo netfilter-persistent save
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+4. **Install Docker** and log in again so the group change applies:
+   ```
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER
+   exit
+   ```
+5. **Get the code and set env vars**:
+   ```
+   ssh ubuntu@<PUBLIC_IP>
+   git clone https://github.com/vishwabalamurugan24/multimodal-rag.git
+   cd multimodal-rag
+   cp .env.example .env
+   nano .env
+   ```
+   Set at least `GROQ_API_KEY`. Also useful: `GROQ_MODEL`, `GROQ_VISION_MODEL`,
+   `LLM_PROVIDER` / `GEMINI_API_KEY` (for Gemini), and `ALLOWED_ORIGINS` (only needed if the
+   frontend runs on another domain). `DATA_DIR=/var/data` and `PORT=10000` are set in
+   `docker-compose.yml`; do not change them.
+6. **Start the stack**. The first build installs Python packages and takes several minutes:
+   ```
+   sudo mkdir -p /home/ubuntu/foliomind-data
+   docker compose up -d --build
+   ```
+   To keep the data in another folder, set `DATA_HOST_PATH=/some/path` in `.env` or in the
+   shell before `docker compose up`.
+7. **Check**: open `http://<PUBLIC_IP>/` and `http://<PUBLIC_IP>/api/system/status`.
+   `data_dir` must be `/var/data` and `persistent_storage` must be `true`.
+   Upload a file, then run `docker compose restart` and confirm the file is still listed.
+8. **Update the app** without losing data:
+   ```
+   git pull
+   docker compose up -d --build
+   ```
+   **Backup**: `tar czf foliomind-data.tgz /home/ubuntu/foliomind-data` (copy it off the VM).
+
+If the browser is slow on first use, the VM is downloading the embedding model; later starts
+reuse the copy inside the container.
+
 ## Architecture
 
 ```
