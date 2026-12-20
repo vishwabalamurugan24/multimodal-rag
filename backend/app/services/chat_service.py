@@ -316,21 +316,16 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
     # Generate first. If Gemini fails, no user message is stored, so the UI can restore the draft
     # without leaving an orphan question in the chat history.
     result = await generate_answer(payload.content, payload.mode, chunks, payload.style)
-    follow_ups: list[str] = []
-    try:
-        follow_ups = await suggest_follow_up_questions(payload.content, result["answer"])
-    except Exception:
-        logger.info("Could not generate follow-up questions for chat %s", chat_id)
     ensure_title()
     persist_scope()
     user_message = store_user_message()
+    # Follow-up questions are generated after the answer is saved, so they never delay the reply.
     meta = {
         "fallback": False,
         "citation_warning": result["citation_warning"],
         "retrieval": retrieval_stats,
         "model": result["model"],
         "style": payload.style,
-        "follow_ups": follow_ups,
     }
     assistant_message = _insert_message(
         chat_id, user_id, "assistant", result["answer"], payload.mode, result["citations"], meta
@@ -369,6 +364,46 @@ async def summarize_document(user_id: str, document_id: str) -> MessageResponse:
         except Exception:
             logger.exception("Could not clean up failed summary chat %s", chat.id)
         raise
+
+
+async def generate_follow_ups(user_id: str, chat_id: str, message_id: str) -> list[str]:
+    """Return follow-up questions for a stored assistant message. Cached in the message meta."""
+    cfg = get_settings()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT * FROM messages WHERE id = ? AND chat_id = ? AND user_id = ?",
+            (message_id, chat_id, user_id),
+        ).fetchone()
+    if row is None:
+        raise ChatNotFoundError("Message not found.")
+    if row["role"] != "assistant":
+        raise ChatError("Follow-up questions need an assistant message.", 400)
+    meta = loads(row["meta_json"], {})
+    if not isinstance(meta, dict):
+        meta = {}
+    cached = meta.get("follow_ups")
+    if isinstance(cached, list) and cached:
+        return [str(item) for item in cached][:3]
+    if not cfg.llm_configured:
+        return []
+    with db() as conn:
+        question_row = conn.execute(
+            "SELECT content FROM messages WHERE chat_id = ? AND user_id = ? AND role = 'user' "
+            "AND rowid < (SELECT rowid FROM messages WHERE id = ?) ORDER BY rowid DESC LIMIT 1",
+            (chat_id, user_id, message_id),
+        ).fetchone()
+    question = question_row["content"] if question_row else ""
+    if not question:
+        return []
+    follow_ups = await suggest_follow_up_questions(question, row["content"])
+    if follow_ups:
+        meta["follow_ups"] = follow_ups
+        with db() as conn:
+            conn.execute(
+                "UPDATE messages SET meta_json = ? WHERE id = ? AND chat_id = ? AND user_id = ?",
+                (_dumps(meta), message_id, chat_id, user_id),
+            )
+    return follow_ups
 
 
 async def document_questions(user_id: str, document_id: str) -> list[str]:
@@ -417,6 +452,7 @@ __all__ = [
     "create_chat",
     "delete_chat",
     "document_questions",
+    "generate_follow_ups",
     "get_chat_detail",
     "list_chats",
     "summarize_document",

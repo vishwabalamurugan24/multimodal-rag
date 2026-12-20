@@ -7,10 +7,11 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.api import chat as chat_api
 from app.api import documents as documents_api
 from app.config import settings
 from app.database import db, init_db, utcnow
-from app.models import SearchRequest
+from app.models import ChatCreate, SearchRequest
 from app.services import chat_service, llm
 
 USER_ID = "user-1"
@@ -237,3 +238,88 @@ def test_unknown_answer_style_falls_back_to_default(monkeypatch):
 
     for style in ("short", "simple", "detailed"):
         assert llm.STYLE_PROMPTS[style] not in captured["system_instruction"]
+
+
+# ── Follow-up questions endpoint ───────────────────────────────────
+def _seed_exchange():
+    chat = chat_service.create_chat(USER_ID, ChatCreate(title="Leave chat"))
+    user_message = chat_service._insert_message(
+        chat.id, USER_ID, "user", "How many leave days?", "qa", [], {}
+    )
+    answer = chat_service._insert_message(
+        chat.id, USER_ID, "assistant", "Employees get 20 days [S1].", "qa", [], {"style": "default"}
+    )
+    return chat.id, user_message.id, answer.id
+
+
+def _answer_meta(message_id):
+    with db() as conn:
+        raw = conn.execute("SELECT meta_json FROM messages WHERE id = ?", (message_id,)).fetchone()[
+            "meta_json"
+        ]
+    return json.loads(raw)
+
+
+def test_follow_ups_route_generates_and_caches_questions(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    chat_id, _, answer_id = _seed_exchange()
+    calls = []
+
+    async def fake_follow_ups(question, answer, limit=3):
+        calls.append((question, answer))
+        return ["When does leave reset?", "Do unused days carry over?"]
+
+    monkeypatch.setattr(chat_service, "suggest_follow_up_questions", fake_follow_ups)
+
+    response = asyncio.run(chat_api.message_follow_ups(chat_id, answer_id, {"id": USER_ID}))
+    assert response.questions == ["When does leave reset?", "Do unused days carry over?"]
+    assert calls == [("How many leave days?", "Employees get 20 days [S1].")]
+    assert _answer_meta(answer_id)["follow_ups"] == response.questions
+    assert _answer_meta(answer_id)["style"] == "default"
+
+    again = asyncio.run(chat_api.message_follow_ups(chat_id, answer_id, {"id": USER_ID}))
+    assert again.questions == response.questions
+    assert len(calls) == 1
+
+
+def test_follow_ups_route_returns_empty_when_generator_fails(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    chat_id, _, answer_id = _seed_exchange()
+
+    async def failing_follow_ups(question, answer, limit=3):
+        return []
+
+    monkeypatch.setattr(chat_service, "suggest_follow_up_questions", failing_follow_ups)
+
+    response = asyncio.run(chat_api.message_follow_ups(chat_id, answer_id, {"id": USER_ID}))
+    assert response.questions == []
+    assert "follow_ups" not in _answer_meta(answer_id)
+
+
+def test_follow_ups_route_returns_empty_without_ai_key(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    chat_id, _, answer_id = _seed_exchange()
+
+    response = asyncio.run(chat_api.message_follow_ups(chat_id, answer_id, {"id": USER_ID}))
+    assert response.questions == []
+
+
+def test_follow_ups_route_rejects_a_user_message(seeded, monkeypatch):
+    chat_id, user_message_id, _ = _seed_exchange()
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(chat_api.message_follow_ups(chat_id, user_message_id, {"id": USER_ID}))
+
+    assert exc_info.value.status_code == 400
+
+
+def test_follow_ups_route_returns_404_for_unknown_message(seeded):
+    chat_id, _, _ = _seed_exchange()
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(chat_api.message_follow_ups(chat_id, "missing-message", {"id": USER_ID}))
+
+    assert exc_info.value.status_code == 404

@@ -74,6 +74,8 @@ export const api = {
   updateChat: (id, body) => request(`/chats/${id}`, { method: 'PATCH', body }),
   deleteChat: (id) => request(`/chats/${id}`, { method: 'DELETE' }),
   sendMessage: (chatId, body) => request(`/chats/${chatId}/messages`, { method: 'POST', body }),
+  getFollowUps: (chatId, messageId) =>
+    request(`/chats/${chatId}/messages/${messageId}/follow-ups`),
 };
 
 export async function fetchDocumentPreview(documentId, page = 1) {

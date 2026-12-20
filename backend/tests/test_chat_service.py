@@ -229,3 +229,34 @@ def test_successful_ai_call_stores_user_and_assistant_messages(seeded, monkeypat
     assert "[S1]" in response.assistant_message.content
     assert _message_count() == 2
     assert _chat_title() == "How many leave days?"
+    assert "follow_ups" not in response.assistant_message.meta
+
+
+def test_answer_message_does_not_call_follow_up_generator(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
+
+    async def working_generate_answer(question, mode, chunks, style="default"):
+        return {
+            "answer": "Employees get 20 days of leave each year [S1].",
+            "citations": [],
+            "citation_warning": False,
+            "model": "llama-3.3-70b-versatile",
+        }
+
+    monkeypatch.setattr(chat_service, "generate_answer", working_generate_answer)
+
+    async def failing_follow_ups(question, answer, limit=3):
+        raise AssertionError("follow-up questions must not run while the answer is saved")
+
+    monkeypatch.setattr(chat_service, "suggest_follow_up_questions", failing_follow_ups)
+
+    response = asyncio.run(
+        chat_service.answer_message(
+            USER_ID, CHAT_ID, MessageCreate(content="How many leave days?", mode="qa")
+        )
+    )
+
+    assert response.assistant_message.content == "Employees get 20 days of leave each year [S1]."
+    assert "follow_ups" not in response.assistant_message.meta

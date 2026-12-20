@@ -192,6 +192,27 @@ export default function App() {
       });
       setChats((previous) => [response.chat, ...previous.filter((item) => item.id !== response.chat.id)]);
       refreshStatus();
+      // Load follow-up questions after the answer is shown. This does not block the reply.
+      const answerChatId = response.chat.id;
+      const answerId = response.assistant_message.id;
+      api
+        .getFollowUps(answerChatId, answerId)
+        .then((data) => {
+          const questions = data?.questions || [];
+          if (!questions.length) return;
+          setActiveChat((previous) => {
+            if (!previous || previous.id !== answerChatId) return previous;
+            return {
+              ...previous,
+              messages: (previous.messages || []).map((message) =>
+                message.id === answerId
+                  ? { ...message, meta: { ...(message.meta || {}), follow_ups: questions } }
+                  : message
+              ),
+            };
+          });
+        })
+        .catch(() => {});
     } catch (error) {
       addToast(error.message || 'The message could not be answered.', 'error');
       setDraft((current) => (current.trim() ? current : content));
