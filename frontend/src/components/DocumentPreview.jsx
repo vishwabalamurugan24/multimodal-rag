@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
@@ -55,6 +55,9 @@ export default function DocumentPreview({
   const [zoom, setZoom] = useState(100);
   const [layer, setLayer] = useState('visual');
   const [questions, setQuestions] = useState([]);
+  const scrollRef = useRef(null);
+  const dragRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,6 +145,35 @@ export default function DocumentPreview({
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [detail, documentId, page]);
+
+  // Left-button drag pans the page area, like a hand tool in a PDF viewer.
+  function handlePanStart(event) {
+    if (event.button !== 0) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      scrollLeft: el.scrollLeft,
+      scrollTop: el.scrollTop,
+    };
+    setDragging(true);
+    event.preventDefault();
+  }
+
+  function handlePanMove(event) {
+    const drag = dragRef.current;
+    const el = scrollRef.current;
+    if (!drag || !el) return;
+    el.scrollLeft = drag.scrollLeft - (event.clientX - drag.startX);
+    el.scrollTop = drag.scrollTop - (event.clientY - drag.startY);
+  }
+
+  function handlePanEnd() {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+  }
 
   const currentPage = detail?.pages?.find((item) => item.page_number === page) || detail?.pages?.[0] || null;
   const totalPages = detail?.pages?.length || detail?.page_count || 0;
@@ -370,7 +402,15 @@ export default function DocumentPreview({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-auto">
+              <div
+                ref={scrollRef}
+                className={`flex-1 overflow-auto ${dragging ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
+                onMouseDown={handlePanStart}
+                onMouseMove={handlePanMove}
+                onMouseUp={handlePanEnd}
+                onMouseLeave={handlePanEnd}
+                onDragStart={(event) => event.preventDefault()}
+              >
                 <div
                   className="mx-auto rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-section shadow-sm"
                   style={{
