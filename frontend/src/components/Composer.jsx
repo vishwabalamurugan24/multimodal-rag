@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Send, Paperclip, Layers, ChevronDown, Check, Sparkles } from 'lucide-react';
-import { MODES, MODE_MAP, scopeLabel, truncate } from '../utils.js';
+import { MODES, MODE_MAP, STYLES, scopeLabel, truncate } from '../utils.js';
 
 export default function Composer({
   draft,
   onDraftChange,
   mode,
   onModeChange,
+  style,
+  onStyleChange,
   onSend,
   onOpenUpload,
   documents,
@@ -96,6 +98,25 @@ export default function Composer({
               </button>
             );
           })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-gutter-xs">
+          <span className="font-label text-label-sm text-light-on-surface-variant">Answer style</span>
+          {STYLES.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              onClick={() => onStyleChange?.(item.id)}
+              disabled={sending}
+              className={`px-gutter-sm py-gutter-xs rounded-full border font-label text-label-md transition-colors ${
+                style === item.id
+                  ? 'bg-light-secondary-container text-light-on-secondary-container border-light-secondary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-secondary'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
         <div className="flex items-end gap-gutter-sm">

@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 ChatMode = Literal["qa", "summarize", "explain_image", "analyze_table", "interpret_chart", "compare"]
+AnswerStyle = Literal["default", "short", "simple", "detailed"]
 
 
 class UserOut(BaseModel):
@@ -43,6 +44,37 @@ class PageOut(BaseModel):
 
 class DocumentDetail(DocumentOut):
     pages: list[PageOut] = Field(default_factory=list)
+
+
+class SuggestedQuestions(BaseModel):
+    questions: list[str] = Field(default_factory=list)
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    limit: int = Field(default=8, ge=1, le=20)
+
+    @field_validator("query")
+    @classmethod
+    def clean_query(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Search text cannot be empty.")
+        return value
+
+
+class SearchResult(BaseModel):
+    document_id: str
+    filename: str
+    page_number: int = 0
+    chunk_type: str = "text"
+    snippet: str = ""
+    score: float = 0.0
+
+
+class SearchResponse(BaseModel):
+    query: str
+    results: list[SearchResult] = Field(default_factory=list)
 
 
 # ── Chat ────────────────────────────────────────────────────────────
@@ -94,6 +126,7 @@ class ChatDetail(ChatOut):
 class MessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=8000)
     mode: ChatMode = "qa"
+    style: AnswerStyle = "default"
     document_ids: list[str] | None = Field(default=None, max_length=50)
 
     @field_validator("content")

@@ -53,6 +53,16 @@ MODE_PROMPTS: dict[str, str] = {
     ),
 }
 
+STYLE_PROMPTS: dict[str, str] = {
+    "default": "",
+    "short": "Answer style: keep the whole answer under 120 words. Be direct. Keep the citations.",
+    "simple": "Answer style: write in very simple English. Use short sentences and common words. Keep the citations.",
+    "detailed": (
+        "Answer style: give a detailed answer. Add context from the evidence and finish with a short "
+        "## Summary section. Keep the citations."
+    ),
+}
+
 
 class LLMNotConfiguredError(Exception):
     """Raised when an answer needs Gemini but no API key is set."""
@@ -119,7 +129,9 @@ def build_citations(chunks: list[dict[str, Any]], cited_labels: list[str]) -> li
     return citations
 
 
-async def generate_answer(question: str, mode: str, chunks: list[dict[str, Any]]) -> dict[str, Any]:
+async def generate_answer(
+    question: str, mode: str, chunks: list[dict[str, Any]], style: str = "default"
+) -> dict[str, Any]:
     """Generate an evidence-grounded answer. Raises LLMNotConfiguredError or GeminiError."""
     settings = get_settings()
     if not settings.llm_configured:
@@ -130,6 +142,9 @@ async def generate_answer(question: str, mode: str, chunks: list[dict[str, Any]]
 
     mode_instruction = MODE_PROMPTS.get(mode, MODE_PROMPTS["qa"])
     system_prompt = f"{BASE_SYSTEM_PROMPT}\n\nTask-specific instruction:\n{mode_instruction}"
+    style_instruction = STYLE_PROMPTS.get(style, "")
+    if style_instruction:
+        system_prompt += f"\n\n{style_instruction}"
     user_prompt = (
         f"Task mode: {mode}\n"
         f"Question or request: {question}\n\n"
@@ -154,3 +169,76 @@ async def generate_answer(question: str, mode: str, chunks: list[dict[str, Any]]
         "citation_warning": len(citations) == 0,
         "model": settings.llm_model,
     }
+
+
+def _clean_question_lines(raw: str, limit: int) -> list[str]:
+    """Turn a list of model lines into clean, unique question strings."""
+    questions: list[str] = []
+    seen: set[str] = set()
+    for line in (raw or "").splitlines():
+        text = line.strip()
+        text = re.sub(r"^(?:[-*•]+|\d+[.)])\s*", "", text).strip()
+        text = text.strip("\"'“”").strip()
+        if len(text) < 8 or len(text) > 160:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        questions.append(text)
+        if len(questions) >= limit:
+            break
+    return questions
+
+
+async def suggest_follow_up_questions(question: str, answer: str, limit: int = 3) -> list[str]:
+    """Suggest short follow-up questions for an answer. Returns [] on any failure."""
+    settings = get_settings()
+    if not settings.llm_configured:
+        return []
+    prompt = (
+        "A user asked a question about their documents and received this answer.\n"
+        f"Question: {question.strip()[:500]}\n"
+        f"Answer: {answer.strip()[:1500]}\n\n"
+        f"Write {limit} short follow-up questions the user could ask next about the same topic.\n"
+        "Rules: one question per line. No numbers or bullets. No extra text."
+    )
+    try:
+        raw = await generate_content(
+            model=settings.llm_model,
+            parts=[{"text": prompt}],
+            temperature=0.4,
+            max_output_tokens=220,
+            timeout=30.0,
+        )
+    except Exception as exc:
+        logger.info("Follow-up question generation failed: %s", exc)
+        return []
+    return _clean_question_lines(raw, limit)
+
+
+async def suggest_document_questions(
+    filename: str, chunks: list[dict[str, Any]], limit: int = 4
+) -> list[str]:
+    """Suggest starter questions for a document from its main chunks. Returns [] on failure."""
+    settings = get_settings()
+    if not settings.llm_configured or not chunks:
+        return []
+    evidence = build_evidence_block(chunks)[:6000]
+    prompt = (
+        f"Here are excerpts from the document '{filename}'.\n\n{evidence}\n\n"
+        f"Write {limit} useful questions a reader could ask about this document.\n"
+        "Rules: one question per line. No numbers or bullets. No extra text."
+    )
+    try:
+        raw = await generate_content(
+            model=settings.llm_model,
+            parts=[{"text": prompt}],
+            temperature=0.4,
+            max_output_tokens=260,
+            timeout=30.0,
+        )
+    except Exception as exc:
+        logger.info("Document question generation failed: %s", exc)
+        return []
+    return _clean_question_lines(raw, limit)

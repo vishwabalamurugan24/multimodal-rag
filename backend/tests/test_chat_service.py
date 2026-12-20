@@ -100,7 +100,7 @@ def test_failed_gemini_call_stores_no_orphan_user_message(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def failing_generate_answer(question, mode, chunks):
+    async def failing_generate_answer(question, mode, chunks, style="default"):
         raise GeminiError("Gemini is unavailable right now (HTTP 502). Try again shortly.", 502)
 
     monkeypatch.setattr(chat_service, "generate_answer", failing_generate_answer)
@@ -122,7 +122,7 @@ def test_failed_ai_call_keeps_previous_chat_scope(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def failing_generate_answer(question, mode, chunks):
+    async def failing_generate_answer(question, mode, chunks, style="default"):
         raise GeminiError("Groq is unavailable right now (HTTP 502). Try again shortly.", 502)
 
     monkeypatch.setattr(chat_service, "generate_answer", failing_generate_answer)
@@ -146,7 +146,7 @@ def test_successful_ai_call_persists_new_chat_scope(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def working_generate_answer(question, mode, chunks):
+    async def working_generate_answer(question, mode, chunks, style="default"):
         return {
             "answer": "Employees get 20 days of leave each year [S1].",
             "citations": [],
@@ -155,6 +155,11 @@ def test_successful_ai_call_persists_new_chat_scope(seeded, monkeypatch):
         }
 
     monkeypatch.setattr(chat_service, "generate_answer", working_generate_answer)
+
+    async def no_follow_ups(question, answer, limit=3):
+        return []
+
+    monkeypatch.setattr(chat_service, "suggest_follow_up_questions", no_follow_ups)
 
     asyncio.run(
         chat_service.answer_message(
@@ -188,7 +193,7 @@ def test_successful_ai_call_stores_user_and_assistant_messages(seeded, monkeypat
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def working_generate_answer(question, mode, chunks):
+    async def working_generate_answer(question, mode, chunks, style="default"):
         return {
             "answer": "Employees get 20 days of leave each year [S1].",
             "citations": [
@@ -207,6 +212,11 @@ def test_successful_ai_call_stores_user_and_assistant_messages(seeded, monkeypat
         }
 
     monkeypatch.setattr(chat_service, "generate_answer", working_generate_answer)
+
+    async def no_follow_ups(question, answer, limit=3):
+        return []
+
+    monkeypatch.setattr(chat_service, "suggest_follow_up_questions", no_follow_ups)
 
     response = asyncio.run(
         chat_service.answer_message(

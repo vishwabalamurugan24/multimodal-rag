@@ -57,6 +57,13 @@ export const MODES = [
 
 export const MODE_MAP = Object.fromEntries(MODES.map((mode) => [mode.id, mode]));
 
+export const STYLES = [
+  { id: 'default', label: 'Normal' },
+  { id: 'short', label: 'Short' },
+  { id: 'simple', label: 'Simple words' },
+  { id: 'detailed', label: 'Detailed' },
+];
+
 export const SUGGESTIONS = [
   {
     mode: 'qa',

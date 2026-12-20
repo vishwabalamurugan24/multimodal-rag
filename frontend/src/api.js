@@ -64,6 +64,8 @@ export const api = {
   status: () => request('/system/status'),
   listDocuments: () => request('/documents'),
   getDocument: (id) => request(`/documents/${id}`),
+  getDocumentQuestions: (id) => request(`/documents/${id}/questions`),
+  search: (query, limit = 8) => request('/documents/search', { method: 'POST', body: { query, limit } }),
   deleteDocument: (id) => request(`/documents/${id}`, { method: 'DELETE' }),
   summarizeDocument: (id) => request(`/documents/${id}/summary`, { method: 'POST' }),
   listChats: () => request('/chats'),

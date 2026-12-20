@@ -27,6 +27,7 @@ export default function App() {
   const [loadingChat, setLoadingChat] = useState(false);
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState('qa');
+  const [answerStyle, setAnswerStyle] = useState('default');
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -102,6 +103,7 @@ export default function App() {
     setSelectedDocIds([]);
     setDraft('');
     setMode('qa');
+    setAnswerStyle('default');
     setSidebarOpen(false);
     setPanelOpen(false);
   }
@@ -180,6 +182,7 @@ export default function App() {
       const response = await api.sendMessage(chatId, {
         content,
         mode: chosenMode,
+        style: answerStyle,
         document_ids: scopeAtSend,
       });
 
@@ -232,6 +235,11 @@ export default function App() {
   function handlePickSuggestion(prompt, nextMode) {
     setDraft(prompt);
     setMode(nextMode || 'qa');
+  }
+
+  function handleAskQuestion(question) {
+    handlePickSuggestion(question, 'qa');
+    addToast('Question added to the chat box. Press Ask to send it.', 'info');
   }
 
   function handleOpenPreview(doc, page = 1, tab = 'extracted') {
@@ -382,6 +390,7 @@ export default function App() {
           documents={documents}
           onOpenUpload={() => setUploadOpen(true)}
           onPreviewDocument={(doc, page) => handleOpenPreview(doc, page)}
+          onOpenCitation={handleOpenCitation}
           onDeleteDocument={handleDeleteDocument}
           onSummarizeDocument={handleSummarize}
           summarizingId={summarizingId}
@@ -424,6 +433,7 @@ export default function App() {
               onClose={() => setPreview(null)}
               onSummarize={handleSummarize}
               onUseInChat={handleUseInChat}
+              onAskQuestion={handleAskQuestion}
               summarizing={Boolean(summarizingId)}
             />
           ) : (
@@ -451,6 +461,8 @@ export default function App() {
             onDraftChange={setDraft}
             mode={mode}
             onModeChange={setMode}
+            answerStyle={answerStyle}
+            onStyleChange={setAnswerStyle}
             onSend={handleSend}
             onOpenSidebar={() => setSidebarOpen(true)}
             onOpenAssistant={() => setPanelOpen(true)}

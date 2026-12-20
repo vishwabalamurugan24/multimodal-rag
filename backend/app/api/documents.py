@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from pathlib import Path
 
@@ -11,9 +12,18 @@ from fastapi.responses import FileResponse
 from ..config import get_settings
 from ..database import db, utcnow
 from ..dependencies import get_current_user
-from ..models import DocumentDetail, DocumentOut, MessageResponse
+from ..models import (
+    DocumentDetail,
+    DocumentOut,
+    MessageResponse,
+    SearchRequest,
+    SearchResponse,
+    SearchResult,
+    SuggestedQuestions,
+)
 from ..services import chat_service, document_service
 from ..services.extraction import ALLOWED_EXTENSIONS, MIME_BY_EXTENSION
+from ..services.retrieval import retrieval_service
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +118,43 @@ async def upload_document(
 @router.get("", response_model=list[DocumentOut])
 def list_documents(user: dict = Depends(get_current_user)) -> list[DocumentOut]:
     return [DocumentOut(**item) for item in document_service.list_documents(user["id"])]
+
+
+@router.post("/search", response_model=SearchResponse)
+async def search_documents(payload: SearchRequest, user: dict = Depends(get_current_user)) -> SearchResponse:
+    """Search inside all ready documents and return the best matching pages."""
+    try:
+        result = await retrieval_service.retrieve(
+            user_id=user["id"], query=payload.query, top_k=payload.limit
+        )
+    except Exception as exc:
+        logger.warning("Search failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Search is not available right now. Try again.") from exc
+    results: list[SearchResult] = []
+    for chunk in result.get("chunks", []):
+        snippet = re.sub(r"\s+", " ", chunk.get("content", "")).strip()
+        results.append(
+            SearchResult(
+                document_id=chunk["document_id"],
+                filename=chunk.get("filename", "Document"),
+                page_number=int(chunk.get("page_number") or 0),
+                chunk_type=chunk.get("chunk_type", "text"),
+                snippet=snippet[:360] + ("…" if len(snippet) > 360 else ""),
+                score=round(float(chunk.get("score", 0.0)), 4),
+            )
+        )
+    return SearchResponse(query=payload.query, results=results)
+
+
+@router.get("/{document_id}/questions", response_model=SuggestedQuestions)
+async def document_questions(document_id: str, user: dict = Depends(get_current_user)) -> SuggestedQuestions:
+    try:
+        questions = await chat_service.document_questions(user["id"], document_id)
+    except chat_service.ChatNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except chat_service.ChatError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return SuggestedQuestions(questions=questions)
 
 
 @router.get("/{document_id}", response_model=DocumentDetail)

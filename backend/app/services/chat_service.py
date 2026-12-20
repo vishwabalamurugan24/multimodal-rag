@@ -12,7 +12,12 @@ from ..database import db, utcnow
 from ..models import ChatCreate, ChatUpdate, MessageCreate, MessageResponse, MessageOut, ChatOut
 from ..serializers import loads, row_to_chat, row_to_message
 from .gemini import GeminiError
-from .llm import LLMNotConfiguredError, generate_answer
+from .llm import (
+    LLMNotConfiguredError,
+    generate_answer,
+    suggest_document_questions,
+    suggest_follow_up_questions,
+)
 from .retrieval import ready_documents, retrieval_service
 
 logger = logging.getLogger(__name__)
@@ -310,7 +315,12 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
 
     # Generate first. If Gemini fails, no user message is stored, so the UI can restore the draft
     # without leaving an orphan question in the chat history.
-    result = await generate_answer(payload.content, payload.mode, chunks)
+    result = await generate_answer(payload.content, payload.mode, chunks, payload.style)
+    follow_ups: list[str] = []
+    try:
+        follow_ups = await suggest_follow_up_questions(payload.content, result["answer"])
+    except Exception:
+        logger.info("Could not generate follow-up questions for chat %s", chat_id)
     ensure_title()
     persist_scope()
     user_message = store_user_message()
@@ -319,6 +329,8 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
         "citation_warning": result["citation_warning"],
         "retrieval": retrieval_stats,
         "model": result["model"],
+        "style": payload.style,
+        "follow_ups": follow_ups,
     }
     assistant_message = _insert_message(
         chat_id, user_id, "assistant", result["answer"], payload.mode, result["citations"], meta
@@ -359,6 +371,43 @@ async def summarize_document(user_id: str, document_id: str) -> MessageResponse:
         raise
 
 
+async def document_questions(user_id: str, document_id: str) -> list[str]:
+    """Return suggested starter questions for a ready document. Cached in document metadata."""
+    cfg = get_settings()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT id, filename, status, metadata_json FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, user_id),
+        ).fetchone()
+    if row is None:
+        raise ChatNotFoundError("Document not found.")
+    if row["status"] != "ready":
+        raise ChatError("This document is not ready yet. Wait until processing finishes, then try again.", 409)
+    metadata = loads(row["metadata_json"], {})
+    cached = metadata.get("suggested_questions") if isinstance(metadata, dict) else None
+    if isinstance(cached, list) and cached:
+        return [str(item) for item in cached][:4]
+    if not cfg.llm_configured:
+        raise LLMNotConfiguredError(
+            f"{cfg.provider_label} API key is not configured. "
+            f"Add {cfg.api_key_env_name} to your .env file and restart the backend."
+        )
+    chunks = _summary_chunks(user_id, {document_id: row["filename"]}, max_chunks=8)
+    if not chunks:
+        return []
+    questions = await suggest_document_questions(row["filename"], chunks)
+    if questions:
+        if not isinstance(metadata, dict):
+            metadata = {}
+        metadata["suggested_questions"] = questions
+        with db() as conn:
+            conn.execute(
+                "UPDATE documents SET metadata_json = ? WHERE id = ? AND user_id = ?",
+                (_dumps(metadata), document_id, user_id),
+            )
+    return questions
+
+
 __all__ = [
     "ChatError",
     "ChatNotFoundError",
@@ -367,6 +416,7 @@ __all__ = [
     "answer_message",
     "create_chat",
     "delete_chat",
+    "document_questions",
     "get_chat_detail",
     "list_chats",
     "summarize_document",

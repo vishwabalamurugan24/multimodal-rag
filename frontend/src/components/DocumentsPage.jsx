@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { api } from '../api.js';
 import { fileKind, formatBytes, truncate } from '../utils.js';
 
 function formatBadge(doc) {
@@ -16,9 +17,29 @@ function statusBadge(doc) {
   return { label: 'Failed', cls: 'bg-light-error-container text-light-on-error-container' };
 }
 
-export default function DocumentsPage({ documents, onOpenUpload, onPreviewDocument, onDeleteDocument, onSummarizeDocument, summarizingId }) {
+export default function DocumentsPage({ documents, onOpenUpload, onPreviewDocument, onOpenCitation, onDeleteDocument, onSummarizeDocument, summarizingId }) {
   const [query, setQuery] = useState('');
   const [format, setFormat] = useState('all');
+  const [searchText, setSearchText] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState(null);
+  const [searchError, setSearchError] = useState('');
+
+  async function runSearch() {
+    const text = searchText.trim();
+    if (!text || searching) return;
+    setSearching(true);
+    setSearchError('');
+    try {
+      const data = await api.search(text, 8);
+      setSearchResults(Array.isArray(data?.results) ? data.results : []);
+    } catch (error) {
+      setSearchError(error.message || 'Search failed.');
+      setSearchResults([]);
+    } finally {
+      setSearching(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     return documents.filter((doc) => {
@@ -98,6 +119,76 @@ export default function DocumentsPage({ documents, onOpenUpload, onPreviewDocume
           <span className="material-symbols-outlined text-title-lg" aria-hidden="true">upload_file</span>
           <span className="font-label text-label-lg">Upload</span>
         </button>
+      </section>
+
+      <section aria-label="Search inside documents" className="flex flex-col gap-gutter-md rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md">
+        <form
+          className="flex flex-col sm:flex-row gap-gutter-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            runSearch();
+          }}
+        >
+          <label className="flex-1">
+            <span className="sr-only">Search inside documents</span>
+            <input
+              type="text"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Search inside all documents, e.g. “total revenue in 2024”"
+              className="w-full rounded bg-light-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-secondary focus:ring-1 focus:ring-light-secondary"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={searching || !searchText.trim()}
+            className="shrink-0 inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-50"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">manage_search</span>
+            <span className="font-label text-label-lg">{searching ? 'Searching…' : 'AI search'}</span>
+          </button>
+        </form>
+
+        {searchError && <p className="font-body text-body-sm text-light-error">{searchError}</p>}
+
+        {searchResults && (
+          <div className="flex flex-col gap-gutter-sm">
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                {searchResults.length} result{searchResults.length === 1 ? '' : 's'} for “{truncate(searchText.trim(), 48)}”
+              </span>
+              <button
+                type="button"
+                onClick={() => setSearchResults(null)}
+                className="font-label text-label-md text-light-secondary"
+              >
+                Clear
+              </button>
+            </div>
+            {searchResults.length === 0 ? (
+              <p className="font-body text-body-sm text-light-on-surface-variant">No matching pages found. Try other words, or upload the missing document.</p>
+            ) : (
+              <div className="flex flex-col gap-gutter-xs">
+                {searchResults.map((result, index) => (
+                  <button
+                    type="button"
+                    key={`${result.document_id}-${result.page_number}-${index}`}
+                    onClick={() => onOpenCitation?.(result)}
+                    className="text-left rounded border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary p-gutter-sm flex flex-col gap-gutter-xs"
+                  >
+                    <span className="flex items-center justify-between gap-gutter-sm">
+                      <strong className="font-title text-title-sm text-light-on-surface truncate">{result.filename}</strong>
+                      <span className="shrink-0 font-mono text-mono-sm text-light-on-surface-variant">
+                        {result.page_number ? `Page ${result.page_number}` : 'Document-wide'} · {result.chunk_type}
+                      </span>
+                    </span>
+                    <span className="font-body text-body-sm text-light-on-surface-variant">{result.snippet}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {filtered.length === 0 ? (

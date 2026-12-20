@@ -24,7 +24,7 @@ function UserMessage({ message }) {
   );
 }
 
-function AssistantMessage({ message, onOpenCitation }) {
+function AssistantMessage({ message, onOpenCitation, onPickSuggestion }) {
   const meta = message.meta || {};
   const citations = message.citations || [];
   const citationsById = Object.fromEntries(citations.map((citation) => [citation.id, citation]));
@@ -70,6 +70,23 @@ function AssistantMessage({ message, onOpenCitation }) {
           <div className="flex flex-col gap-gutter-sm">
             {citations.map((citation) => (
               <CitationCard key={citation.id} citation={citation} onClick={(item) => onOpenCitation?.(item)} />
+            ))}
+          </div>
+        </div>
+      )}
+      {Array.isArray(meta.follow_ups) && meta.follow_ups.length > 0 && (
+        <div className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-light-on-surface-variant">Follow-up questions</span>
+          <div className="flex flex-wrap gap-gutter-xs">
+            {meta.follow_ups.map((question, index) => (
+              <button
+                type="button"
+                key={index}
+                onClick={() => onPickSuggestion?.(question, 'qa')}
+                className="text-left px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant hover:border-light-secondary font-body text-body-sm text-light-on-surface"
+              >
+                {question}
+              </button>
             ))}
           </div>
         </div>
@@ -186,6 +203,8 @@ export default function ChatWorkspace({
   onDraftChange,
   mode,
   onModeChange,
+  answerStyle,
+  onStyleChange,
   onSend,
   onOpenSidebar,
   onOpenAssistant,
@@ -253,7 +272,12 @@ export default function ChatWorkspace({
               message.role === 'user' ? (
                 <UserMessage key={message.id} message={message} />
               ) : (
-                <AssistantMessage key={message.id} message={message} onOpenCitation={onOpenCitation} />
+                <AssistantMessage
+                  key={message.id}
+                  message={message}
+                  onOpenCitation={onOpenCitation}
+                  onPickSuggestion={onPickSuggestion}
+                />
               )
             )}
             {sending && pending && <PendingExchange pending={pending} />}
@@ -283,6 +307,8 @@ export default function ChatWorkspace({
           onDraftChange={onDraftChange}
           mode={mode}
           onModeChange={onModeChange}
+          style={answerStyle}
+          onStyleChange={onStyleChange}
           onSend={onSend}
           onOpenUpload={onOpenUpload}
           documents={documents}

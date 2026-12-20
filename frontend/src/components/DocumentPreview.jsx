@@ -40,6 +40,7 @@ export default function DocumentPreview({
   onClose,
   onSummarize,
   onUseInChat,
+  onAskQuestion,
   summarizing,
   inline = false,
 }) {
@@ -53,6 +54,7 @@ export default function DocumentPreview({
   const [previewError, setPreviewError] = useState('');
   const [zoom, setZoom] = useState(100);
   const [layer, setLayer] = useState('visual');
+  const [questions, setQuestions] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +89,25 @@ export default function DocumentPreview({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (!detail || detail.status !== 'ready') {
+      setQuestions([]);
+      return undefined;
+    }
+    let cancelled = false;
+    api
+      .getDocumentQuestions(documentId)
+      .then((data) => {
+        if (!cancelled) setQuestions(Array.isArray(data?.questions) ? data.questions : []);
+      })
+      .catch(() => {
+        if (!cancelled) setQuestions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detail?.id, detail?.status, documentId]);
 
   useEffect(() => {
     if (!detail) return undefined;
@@ -409,6 +430,24 @@ export default function DocumentPreview({
                   </span>
                 )}
               </div>
+
+              {questions.length > 0 && (
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface-variant">Suggested questions</span>
+                  <div className="flex flex-col gap-gutter-xs">
+                    {questions.map((question, index) => (
+                      <button
+                        type="button"
+                        key={index}
+                        onClick={() => onAskQuestion?.(question)}
+                        className="text-left rounded border border-light-outline-variant bg-light-surface-container-low hover:border-light-secondary px-gutter-sm py-gutter-xs font-body text-body-sm text-light-on-surface"
+                      >
+                        {question}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="flex items-center gap-gutter-xs bg-light-surface-container-low p-gutter-xs rounded border border-light-outline-variant">
                 <button type="button" onClick={() => setTab('extracted')} className={`px-gutter-sm py-gutter-xs rounded-sm font-label text-label-md ${tab === 'extracted' ? 'bg-light-surface-container-lowest text-light-primary' : 'text-light-on-surface-variant'}`}>
