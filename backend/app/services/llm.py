@@ -1,6 +1,7 @@
 """Gemini-powered evidence-grounded answer generation with citation verification."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -215,6 +216,117 @@ async def suggest_follow_up_questions(question: str, answer: str, limit: int = 3
         logger.info("Follow-up question generation failed: %s", exc)
         return []
     return _clean_question_lines(raw, limit)
+
+
+def _empty_insights() -> dict[str, Any]:
+    return {"key_facts": [], "key_dates": [], "tags": []}
+
+
+def parse_document_insights(
+    raw: str, facts_limit: int = 6, dates_limit: int = 8, tags_limit: int = 6
+) -> dict[str, Any]:
+    """Parse the model's JSON into clean facts, dates and tags. Returns empty lists on bad input."""
+    result = _empty_insights()
+    text = (raw or "").strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        return result
+    try:
+        data = json.loads(text[start : end + 1])
+    except (ValueError, TypeError):
+        return result
+    if not isinstance(data, dict):
+        return result
+
+    facts: list[str] = []
+    seen_facts: set[str] = set()
+    for item in data.get("key_facts") or []:
+        if not isinstance(item, str):
+            continue
+        fact = re.sub(r"\s+", " ", item).strip()
+        if len(fact) < 8 or len(fact) > 300:
+            continue
+        if fact.lower() in seen_facts:
+            continue
+        seen_facts.add(fact.lower())
+        facts.append(fact)
+        if len(facts) >= facts_limit:
+            break
+
+    dates: list[dict[str, str]] = []
+    seen_dates: set[tuple[str, str]] = set()
+    for item in data.get("key_dates") or []:
+        if isinstance(item, str):
+            label, context = item, ""
+        elif isinstance(item, dict):
+            label = item.get("date") or item.get("when") or ""
+            context = item.get("context") or item.get("description") or item.get("label") or ""
+        else:
+            continue
+        label = re.sub(r"\s+", " ", str(label)).strip()
+        context = re.sub(r"\s+", " ", str(context)).strip()
+        if not label or len(label) > 60:
+            continue
+        key = (label.lower(), context.lower())
+        if key in seen_dates:
+            continue
+        seen_dates.add(key)
+        dates.append({"date": label, "context": context[:220]})
+        if len(dates) >= dates_limit:
+            break
+
+    tags: list[str] = []
+    seen_tags: set[str] = set()
+    for item in data.get("tags") or []:
+        if not isinstance(item, str):
+            continue
+        tag = re.sub(r"\s+", " ", item).strip().lstrip("#").strip().lower()
+        if len(tag) < 2 or len(tag) > 30:
+            continue
+        if tag in seen_tags:
+            continue
+        seen_tags.add(tag)
+        tags.append(tag)
+        if len(tags) >= tags_limit:
+            break
+
+    result["key_facts"] = facts
+    result["key_dates"] = dates
+    result["tags"] = tags
+    return result
+
+
+async def extract_document_insights(
+    filename: str, chunks: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Extract key facts, key dates and tags for a document in one call. Returns empty lists on failure."""
+    settings = get_settings()
+    result = _empty_insights()
+    if not settings.llm_configured or not chunks:
+        return result
+    evidence = build_evidence_block(chunks)[:6000]
+    prompt = (
+        f"Here are excerpts from the document '{filename}'.\n\n{evidence}\n\n"
+        "Read only these excerpts and return one JSON object with these keys:\n"
+        '"key_facts": up to 6 short factual statements from the document (each one sentence),\n'
+        '"key_dates": up to 8 objects with "date" (the date or time as written) and "context" (what happens on it),\n'
+        '"tags": up to 6 short lowercase topic tags (1 to 3 words each).\n'
+        "Do not invent facts, dates or tags that are not in the excerpts. "
+        "Return only the JSON object, with no extra text."
+    )
+    try:
+        raw = await generate_content(
+            model=settings.llm_model,
+            parts=[{"text": prompt}],
+            temperature=0.2,
+            max_output_tokens=700,
+            timeout=30.0,
+        )
+    except Exception as exc:
+        logger.info("Document insight generation failed: %s", exc)
+        return result
+    return parse_document_insights(raw)
 
 
 async def suggest_document_questions(

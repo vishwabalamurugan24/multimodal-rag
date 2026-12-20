@@ -55,6 +55,7 @@ export default function DocumentPreview({
   const [zoom, setZoom] = useState(100);
   const [layer, setLayer] = useState('visual');
   const [questions, setQuestions] = useState([]);
+  const [insights, setInsights] = useState({ key_facts: [], key_dates: [], tags: [] });
   const scrollRef = useRef(null);
   const dragRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -106,6 +107,30 @@ export default function DocumentPreview({
       })
       .catch(() => {
         if (!cancelled) setQuestions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detail?.id, detail?.status, documentId]);
+
+  useEffect(() => {
+    if (!detail || detail.status !== 'ready') {
+      setInsights({ key_facts: [], key_dates: [], tags: [] });
+      return undefined;
+    }
+    let cancelled = false;
+    api
+      .getDocumentInsights(documentId)
+      .then((data) => {
+        if (cancelled) return;
+        setInsights({
+          key_facts: Array.isArray(data?.key_facts) ? data.key_facts : [],
+          key_dates: Array.isArray(data?.key_dates) ? data.key_dates : [],
+          tags: Array.isArray(data?.tags) ? data.tags : [],
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setInsights({ key_facts: [], key_dates: [], tags: [] });
       });
     return () => {
       cancelled = true;
@@ -470,6 +495,46 @@ export default function DocumentPreview({
                   </span>
                 )}
               </div>
+
+              {insights.tags.length > 0 && (
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface-variant">Tags</span>
+                  <div className="flex flex-wrap gap-gutter-xs">
+                    {insights.tags.map((tag, index) => (
+                      <span key={index} className="px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {insights.key_facts.length > 0 && (
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface-variant">Key facts</span>
+                  <ul className="list-disc pl-gutter-lg flex flex-col gap-gutter-xs font-body text-body-sm text-light-on-surface">
+                    {insights.key_facts.map((fact, index) => (
+                      <li key={index}>{fact}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {insights.key_dates.length > 0 && (
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface-variant">Key dates</span>
+                  <ul className="flex flex-col gap-gutter-xs">
+                    {insights.key_dates.map((item, index) => (
+                      <li key={index} className="flex flex-col rounded border border-light-outline-variant bg-light-surface-container-low px-gutter-sm py-gutter-xs">
+                        <strong className="font-label text-label-md text-light-primary">{item.date}</strong>
+                        {item.context && (
+                          <span className="font-body text-body-sm text-light-on-surface-variant">{item.context}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {questions.length > 0 && (
                 <div className="flex flex-col gap-gutter-xs">

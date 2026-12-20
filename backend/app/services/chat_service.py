@@ -14,6 +14,7 @@ from ..serializers import loads, row_to_chat, row_to_message
 from .gemini import GeminiError
 from .llm import (
     LLMNotConfiguredError,
+    extract_document_insights,
     generate_answer,
     suggest_document_questions,
     suggest_follow_up_questions,
@@ -406,6 +407,47 @@ async def generate_follow_ups(user_id: str, chat_id: str, message_id: str) -> li
     return follow_ups
 
 
+async def document_insights(user_id: str, document_id: str) -> dict[str, Any]:
+    """Return key facts, key dates and tags for a ready document. Cached in document metadata."""
+    cfg = get_settings()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT id, filename, status, metadata_json FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, user_id),
+        ).fetchone()
+    if row is None:
+        raise ChatNotFoundError("Document not found.")
+    if row["status"] != "ready":
+        raise ChatError("This document is not ready yet. Wait until processing finishes, then try again.", 409)
+    metadata = loads(row["metadata_json"], {})
+    if not isinstance(metadata, dict):
+        metadata = {}
+    cached = metadata.get("insights")
+    if isinstance(cached, dict) and any(cached.get(key) for key in ("key_facts", "key_dates", "tags")):
+        return {
+            "key_facts": [str(item) for item in (cached.get("key_facts") or [])][:6],
+            "key_dates": [item for item in (cached.get("key_dates") or []) if isinstance(item, dict)][:8],
+            "tags": [str(item) for item in (cached.get("tags") or [])][:6],
+        }
+    if not cfg.llm_configured:
+        raise LLMNotConfiguredError(
+            f"{cfg.provider_label} API key is not configured. "
+            f"Add {cfg.api_key_env_name} to your .env file and restart the backend."
+        )
+    chunks = _summary_chunks(user_id, {document_id: row["filename"]}, max_chunks=8)
+    if not chunks:
+        return {"key_facts": [], "key_dates": [], "tags": []}
+    insights = await extract_document_insights(row["filename"], chunks)
+    if any(insights.get(key) for key in ("key_facts", "key_dates", "tags")):
+        metadata["insights"] = insights
+        with db() as conn:
+            conn.execute(
+                "UPDATE documents SET metadata_json = ? WHERE id = ? AND user_id = ?",
+                (_dumps(metadata), document_id, user_id),
+            )
+    return insights
+
+
 async def document_questions(user_id: str, document_id: str) -> list[str]:
     """Return suggested starter questions for a ready document. Cached in document metadata."""
     cfg = get_settings()
@@ -451,6 +493,7 @@ __all__ = [
     "answer_message",
     "create_chat",
     "delete_chat",
+    "document_insights",
     "document_questions",
     "generate_follow_ups",
     "get_chat_detail",

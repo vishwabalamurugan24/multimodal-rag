@@ -14,6 +14,7 @@ from ..database import db, utcnow
 from ..dependencies import get_current_user
 from ..models import (
     DocumentDetail,
+    DocumentInsights,
     DocumentOut,
     MessageResponse,
     SearchRequest,
@@ -144,6 +145,17 @@ async def search_documents(payload: SearchRequest, user: dict = Depends(get_curr
             )
         )
     return SearchResponse(query=payload.query, results=results)
+
+
+@router.get("/{document_id}/insights", response_model=DocumentInsights)
+async def document_insights(document_id: str, user: dict = Depends(get_current_user)) -> DocumentInsights:
+    try:
+        insights = await chat_service.document_insights(user["id"], document_id)
+    except chat_service.ChatNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except chat_service.ChatError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return DocumentInsights(**insights)
 
 
 @router.get("/{document_id}/questions", response_model=SuggestedQuestions)

@@ -221,6 +221,18 @@ export default function DocumentsPage({ documents, onOpenUpload, onPreviewDocume
                     <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
                       {doc.error || 'Indexed and ready for retrieval.'}
                     </p>
+                    {Array.isArray(doc.metadata?.insights?.tags) && doc.metadata.insights.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-gutter-xs">
+                        {doc.metadata.insights.tags.map((tag, index) => (
+                          <span
+                            key={index}
+                            className="px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <footer className="flex items-center justify-between gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">

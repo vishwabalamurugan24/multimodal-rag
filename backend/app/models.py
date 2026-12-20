@@ -50,6 +50,17 @@ class SuggestedQuestions(BaseModel):
     questions: list[str] = Field(default_factory=list)
 
 
+class KeyDate(BaseModel):
+    date: str
+    context: str = ""
+
+
+class DocumentInsights(BaseModel):
+    key_facts: list[str] = Field(default_factory=list)
+    key_dates: list[KeyDate] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     limit: int = Field(default=8, ge=1, le=20)

@@ -323,3 +323,139 @@ def test_follow_ups_route_returns_404_for_unknown_message(seeded):
         asyncio.run(chat_api.message_follow_ups(chat_id, "missing-message", {"id": USER_ID}))
 
     assert exc_info.value.status_code == 404
+
+
+# ── Key facts, key dates and auto tags ─────────────────────────────
+def test_parse_document_insights_cleans_json_response():
+    raw = '''```json
+    {
+      "key_facts": ["Employees get 20 days of leave each year.", "  Employees   get 20 days of leave each year. ", "short", "Unused leave can be carried over to the next year."],
+      "key_dates": [{"date": "1 January 2026", "context": "Leave year starts"}, "31 December 2026", {"date": "", "context": "Bad entry"}],
+      "tags": ["#HR Policy", "hr policy", "x", "Leave", "Benefits", "Leave", "Payroll", "Onboarding", "Payroll", "Extra", "Extra2"]
+    }
+    ```'''
+    insights = llm.parse_document_insights(raw)
+    assert insights["key_facts"] == [
+        "Employees get 20 days of leave each year.",
+        "Unused leave can be carried over to the next year.",
+    ]
+    assert insights["key_dates"] == [
+        {"date": "1 January 2026", "context": "Leave year starts"},
+        {"date": "31 December 2026", "context": ""},
+    ]
+    assert insights["tags"] == ["hr policy", "leave", "benefits", "payroll", "onboarding", "extra"]
+
+
+def test_parse_document_insights_handles_bad_input():
+    for raw in ("", "no json here", "{not valid json}", '{"key_facts": "not a list"}'):
+        insights = llm.parse_document_insights(raw)
+        assert insights == {"key_facts": [], "key_dates": [], "tags": []}
+
+
+def test_extract_document_insights_sends_evidence_and_parses_reply(monkeypatch):
+    captured = {}
+
+    async def fake_generate_content(**kwargs):
+        captured.update(kwargs)
+        return '{"key_facts": ["Employees get 20 days of leave."], "key_dates": [], "tags": ["leave"]}'
+
+    monkeypatch.setattr(llm, "generate_content", fake_generate_content)
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+
+    chunks = [
+        {
+            "document_id": "",
+            "filename": "policy.pdf",
+            "page_number": 1,
+            "chunk_type": "text",
+            "content": "Employees get 20 days of leave each year.",
+            "score": 0.0,
+        }
+    ]
+    insights = asyncio.run(llm.extract_document_insights("policy.pdf", chunks))
+
+    assert "policy.pdf" in captured["parts"][0]["text"]
+    assert "Employees get 20 days of leave each year." in captured["parts"][0]["text"]
+    assert insights["key_facts"] == ["Employees get 20 days of leave."]
+    assert insights["tags"] == ["leave"]
+
+
+def test_extract_document_insights_returns_empty_on_failure(monkeypatch):
+    async def failing_generate_content(**kwargs):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(llm, "generate_content", failing_generate_content)
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+
+    insights = asyncio.run(llm.extract_document_insights("policy.pdf", []))
+    assert insights == {"key_facts": [], "key_dates": [], "tags": []}
+    insights = asyncio.run(
+        llm.extract_document_insights(
+            "policy.pdf",
+            [
+                {
+                    "document_id": "",
+                    "filename": "policy.pdf",
+                    "page_number": 1,
+                    "chunk_type": "text",
+                    "content": "Some text.",
+                    "score": 0.0,
+                }
+            ],
+        )
+    )
+    assert insights == {"key_facts": [], "key_dates": [], "tags": []}
+
+
+def test_insights_route_generates_and_caches_insights(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    calls = []
+
+    async def fake_extract(filename, chunks):
+        calls.append((filename, len(chunks)))
+        return {
+            "key_facts": ["Employees get 20 days of leave each year."],
+            "key_dates": [{"date": "1 January", "context": "Leave year starts"}],
+            "tags": ["leave", "hr"],
+        }
+
+    monkeypatch.setattr(chat_service, "extract_document_insights", fake_extract)
+
+    response = asyncio.run(documents_api.document_insights(DOC_ID, {"id": USER_ID}))
+    assert response.key_facts == ["Employees get 20 days of leave each year."]
+    assert response.key_dates[0].date == "1 January"
+    assert response.key_dates[0].context == "Leave year starts"
+    assert response.tags == ["leave", "hr"]
+    assert calls == [("policy.pdf", 1)]
+    assert _metadata()["insights"]["tags"] == ["leave", "hr"]
+
+    again = asyncio.run(documents_api.document_insights(DOC_ID, {"id": USER_ID}))
+    assert again.tags == ["leave", "hr"]
+    assert len(calls) == 1
+
+
+def test_insights_route_returns_409_for_unready_document(seeded):
+    _insert_document("doc-processing", "processing")
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(documents_api.document_insights("doc-processing", {"id": USER_ID}))
+
+    assert exc_info.value.status_code == 409
+
+
+def test_insights_route_returns_404_for_unknown_document(seeded):
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(documents_api.document_insights("missing-doc", {"id": USER_ID}))
+
+    assert exc_info.value.status_code == 404
+
+
+def test_insights_route_errors_when_llm_key_missing(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+
+    with pytest.raises(llm.LLMNotConfiguredError):
+        asyncio.run(documents_api.document_insights(DOC_ID, {"id": USER_ID}))

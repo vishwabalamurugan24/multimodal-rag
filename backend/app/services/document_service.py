@@ -21,6 +21,7 @@ from .extraction import (
     DocumentExtractionError,
     extract_document,
 )
+from .llm import extract_document_insights
 from .ocr import tesseract_available
 from .vector_store import VectorStoreError, vector_store
 from .vision import analyze_image
@@ -163,9 +164,18 @@ async def ingest_document(
                 )
             raise DocumentExtractionError("No readable content was found in this file.")
 
+        # ── AI insights (facts, dates, tags) run with embeddings, not before them ──
+        insight_chunks = _pick_insight_chunks(chunks, filename)
+        insights_task = asyncio.create_task(extract_document_insights(filename, insight_chunks))
+
         # ── Embeddings (local Sentence Transformers) ──
         contents = [chunk["content"] for chunk in chunks]
         vectors = await asyncio.to_thread(embedding_service.embed_documents, contents)
+        try:
+            insights = await insights_task
+        except Exception:
+            logger.exception("Could not extract insights for document %s", document_id)
+            insights = {"key_facts": [], "key_dates": [], "tags": []}
 
         chunk_ids = [uuid.uuid4().hex for _ in chunks]
         now = utcnow()
@@ -271,6 +281,7 @@ async def ingest_document(
             "chunk_types": dict(chunk_types),
             "embedding_model": cfg.embedding_model,
             "docling_error": docling_error,
+            "insights": insights,
         }
         _update_status(
             document_id,
@@ -303,6 +314,29 @@ def _dumps(value: Any) -> str:
     import json
 
     return json.dumps(value, ensure_ascii=False)
+
+
+def _pick_insight_chunks(
+    chunks: list[dict[str, Any]], filename: str, max_chunks: int = 8
+) -> list[dict[str, Any]]:
+    """Pick evenly spaced chunks across the document for AI insight extraction."""
+    if not chunks:
+        return []
+    selected = chunks
+    if len(selected) > max_chunks:
+        indices = sorted({round(i * (len(selected) - 1) / (max_chunks - 1)) for i in range(max_chunks)})
+        selected = [selected[index] for index in indices]
+    return [
+        {
+            "document_id": "",
+            "filename": filename,
+            "page_number": int(chunk.get("page_number") or 0),
+            "chunk_type": chunk.get("chunk_type", "text"),
+            "content": chunk.get("content", ""),
+            "score": 0.0,
+        }
+        for chunk in selected
+    ]
 
 
 def delete_document(document_id: str, user_id: str) -> bool:
