@@ -27,6 +27,9 @@ from .vision import analyze_image
 
 logger = logging.getLogger(__name__)
 
+# How many vision calls can run at the same time during ingestion.
+VISION_CONCURRENCY = 4
+
 
 def get_document_row(document_id: str, user_id: str):
     with db() as conn:
@@ -97,31 +100,41 @@ async def ingest_document(
         pages: list[dict[str, Any]] = extraction["pages"]
 
         # ── Multimodal understanding: AI vision for every extracted visual ──
+        # Run vision calls in parallel so PDFs with many figures do not wait one by one.
         vision_status: Counter[str] = Counter()
         vision_kinds: Counter[str] = Counter()
         visual_total = 0
+        semaphore = asyncio.Semaphore(VISION_CONCURRENCY)
+
+        async def analyse_visual(visual: dict[str, Any], context: str) -> dict[str, Any]:
+            visual_path = cfg.data_path / visual["path"]
+            try:
+                image_bytes = await asyncio.to_thread(visual_path.read_bytes)
+            except OSError as exc:
+                logger.warning("Visual file missing during ingestion: %s", exc)
+                return {
+                    "status": "error", "kind": "other", "title": "", "description": "",
+                    "insights": [], "extracted_text": "", "error": "Visual file was not readable.",
+                }
+            async with semaphore:
+                return await analyze_image(
+                    image_bytes, visual["mime"], page_context=context, filename=filename
+                )
+
+        pending_visuals: list[tuple[dict[str, Any], asyncio.Task[dict[str, Any]]]] = []
         for page in pages:
             context = page.get("text") or page.get("ocr_text") or ""
             for visual in page.get("images", []):
                 visual_total += 1
-                visual_path = cfg.data_path / visual["path"]
-                try:
-                    image_bytes = await asyncio.to_thread(visual_path.read_bytes)
-                except OSError as exc:
-                    logger.warning("Visual file missing during ingestion: %s", exc)
-                    visual["vision"] = {
-                        "status": "error", "kind": "other", "title": "", "description": "",
-                        "insights": [], "extracted_text": "", "error": "Visual file was not readable.",
-                    }
-                else:
-                    visual["vision"] = await analyze_image(
-                        image_bytes, visual["mime"], page_context=context, filename=filename
-                    )
-                analysis = visual["vision"]
-                vision_status[analysis.get("status", "error")] += 1
-                if analysis.get("status") == "ok":
-                    vision_kinds[analysis.get("kind", "other")] += 1
-                visual["vision_kind"] = analysis.get("kind", "other")
+                pending_visuals.append((visual, asyncio.create_task(analyse_visual(visual, context))))
+
+        for visual, task in pending_visuals:
+            visual["vision"] = await task
+            analysis = visual["vision"]
+            vision_status[analysis.get("status", "error")] += 1
+            if analysis.get("status") == "ok":
+                vision_kinds[analysis.get("kind", "other")] += 1
+            visual["vision_kind"] = analysis.get("kind", "other")
 
         # ── Optional Docling pass for PDFs ──
         docling_text, docling_error = "", None
