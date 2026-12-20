@@ -349,8 +349,15 @@ export default function DocumentPreview({
                 </div>
               </div>
 
-              <div className="flex-1 flex justify-center overflow-auto">
-                <div className="w-full max-w-2xl rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-section shadow-sm" style={{ fontSize: `${zoom}%` }}>
+              <div className="flex-1 overflow-auto">
+                <div
+                  className="mx-auto rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-section shadow-sm"
+                  style={{
+                    width: `${zoom}%`,
+                    maxWidth: `calc(42rem * ${zoom / 100})`,
+                    fontSize: `${zoom}%`,
+                  }}
+                >
                   {layer === 'visual' ? (
                     <div className="flex flex-col gap-gutter-lg">
                       <header className="flex items-baseline justify-between border-b border-light-outline-variant pb-gutter-md">
