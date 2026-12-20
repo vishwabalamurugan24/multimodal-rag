@@ -5,6 +5,7 @@ import io
 import logging
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -50,10 +51,10 @@ def _render_pdf_page(page: "fitz.Page", target: Path) -> tuple[int, int]:
     scale = min(2.0, PREVIEW_MAX_WIDTH / max(float(rect.width), 1.0))
     scale = max(0.5, scale)
     pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-    image = Image.open(io.BytesIO(pixmap.tobytes("png"))).convert("RGB")
     target.parent.mkdir(parents=True, exist_ok=True)
-    image.save(target, format="JPEG", quality=82, optimize=True)
-    return image.width, image.height
+    # Encode JPEG directly from the pixmap. This skips a PNG encode and a PIL re-encode per page.
+    target.write_bytes(pixmap.tobytes("jpg", jpg_quality=82))
+    return pixmap.width, pixmap.height
 
 
 def _clean_table_rows(rows: list[list[Any]] | None) -> list[list[str]]:
@@ -71,8 +72,13 @@ def _clean_table_rows(rows: list[list[Any]] | None) -> list[list[str]]:
     return [row + [""] * (width - len(row)) for row in cleaned]
 
 
-def _pdf_tables(pdf_path: Path) -> dict[int, list[list[list[str]]]]:
-    """Extract tables per 1-based page with pdfplumber. Failures are non-fatal."""
+def _pdf_tables(pdf_path: Path, page_texts: dict[int, str] | None = None) -> dict[int, list[list[list[str]]]]:
+    """Extract tables per 1-based page with pdfplumber. Failures are non-fatal.
+
+    Pages without extractable text are skipped: pdfplumber needs text characters to find
+    table cells, so OCR/text extraction already covers those pages. This saves a lot of time
+    on large scanned PDFs.
+    """
     result: dict[int, list[list[list[str]]]] = defaultdict(list)
     try:
         import pdfplumber
@@ -81,6 +87,8 @@ def _pdf_tables(pdf_path: Path) -> dict[int, list[list[list[str]]]]:
             for page_index, page in enumerate(pdf.pages):
                 if page_index >= 300:
                     break
+                if page_texts is not None and not page_texts.get(page_index + 1, "").strip():
+                    continue
                 try:
                     raw_tables = page.extract_tables() or []
                 except Exception as exc:
@@ -127,17 +135,22 @@ def _extract_pdf(file_path: Path, doc_id: str) -> dict[str, Any]:
         raise DocumentExtractionError("This PDF has more than 500 pages. Split it into smaller files and upload again.")
 
     pdf_path = file_path
-    tables_by_page = _pdf_tables(pdf_path)
+    page_texts: dict[int, str] = {}
+    for page_index in range(pdf.page_count):
+        page_texts[page_index + 1] = clean_text(pdf.load_page(page_index).get_text("text") or "")
+
+    tables_by_page = _pdf_tables(pdf_path, page_texts)
     pages: list[dict[str, Any]] = []
     seen_xrefs: set[int] = set()
     visual_count = 0
     ocr_attempted_pages: list[int] = []
+    ocr_jobs: list[tuple[int, int]] = []  # (1-based page number, index in pages)
 
     try:
         for page_index in range(pdf.page_count):
             page = pdf.load_page(page_index)
             page_number = page_index + 1
-            text = clean_text(page.get_text("text") or "")
+            text = page_texts[page_number]
 
             tables = []
             for table_rows in tables_by_page.get(page_number, []):
@@ -155,16 +168,11 @@ def _extract_pdf(file_path: Path, doc_id: str) -> dict[str, Any]:
                 width = height = None
 
             table_plain = " ".join(" ".join(" ".join(row) for row in table["rows"]) for table in tables)
-            ocr_text = ""
             ocr_needed = len(text) + len(table_plain) < cfg.ocr_min_chars
             if ocr_needed:
                 ocr_attempted_pages.append(page_number)
                 if preview_rel and preview_abs.exists():
-                    try:
-                        with Image.open(preview_abs) as img:
-                            ocr_text = clean_text(ocr_image(img))
-                    except Exception as exc:
-                        logger.info("OCR source preview unavailable on page %d: %s", page_number, exc)
+                    ocr_jobs.append((page_number, len(pages)))
 
             images: list[dict[str, Any]] = []
             embedded_on_page = 0
@@ -243,7 +251,7 @@ def _extract_pdf(file_path: Path, doc_id: str) -> dict[str, Any]:
                 {
                     "page_number": page_number,
                     "text": text,
-                    "ocr_text": ocr_text,
+                    "ocr_text": "",
                     "tables": tables,
                     "images": images,
                     "preview_file": preview_rel or None,
@@ -254,6 +262,24 @@ def _extract_pdf(file_path: Path, doc_id: str) -> dict[str, Any]:
             )
     finally:
         pdf.close()
+
+    # Run Tesseract in parallel. Each call starts its own Tesseract process, so threads
+    # are safe and give a real speed-up on scanned PDFs.
+    if ocr_jobs:
+        def run_ocr(job: tuple[int, int]) -> tuple[int, str]:
+            page_number, page_pos = job
+            preview_abs = cfg.previews_path / doc_id / f"page-{page_number}.jpg"
+            try:
+                with Image.open(preview_abs) as img:
+                    return page_pos, clean_text(ocr_image(img))
+            except Exception as exc:
+                logger.info("OCR source preview unavailable on page %d: %s", page_number, exc)
+                return page_pos, ""
+
+        workers = min(4, len(ocr_jobs))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for page_pos, ocr_text in pool.map(run_ocr, ocr_jobs):
+                pages[page_pos]["ocr_text"] = ocr_text
 
     return {
         "file_type": "pdf",
