@@ -205,6 +205,8 @@ export default function ChatWorkspace({
   onModeChange,
   answerStyle,
   onStyleChange,
+  subject,
+  onSubjectChange,
   onSend,
   onOpenSidebar,
   onOpenAssistant,
@@ -309,6 +311,8 @@ export default function ChatWorkspace({
           onModeChange={onModeChange}
           style={answerStyle}
           onStyleChange={onStyleChange}
+          subject={subject}
+          onSubjectChange={onSubjectChange}
           onSend={onSend}
           onOpenUpload={onOpenUpload}
           documents={documents}

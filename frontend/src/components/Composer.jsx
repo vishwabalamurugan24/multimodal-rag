@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Send, Paperclip, Layers, ChevronDown, Check, Sparkles } from 'lucide-react';
-import { MODES, MODE_MAP, STYLES, scopeLabel, truncate } from '../utils.js';
+import { MODES, MODE_MAP, STYLES, SUBJECTS, scopeLabel, truncate } from '../utils.js';
 
 export default function Composer({
   draft,
@@ -9,6 +9,8 @@ export default function Composer({
   onModeChange,
   style,
   onStyleChange,
+  subject = 'general',
+  onSubjectChange,
   onSend,
   onOpenUpload,
   documents,
@@ -99,6 +101,27 @@ export default function Composer({
             );
           })}
         </div>
+
+        {mode === 'explain' && (
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <span className="font-label text-label-sm text-light-on-surface-variant">Subject</span>
+            {SUBJECTS.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                onClick={() => onSubjectChange?.(item.id)}
+                disabled={sending}
+                className={`px-gutter-sm py-gutter-xs rounded-full border font-label text-label-md transition-colors ${
+                  subject === item.id
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-secondary'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-gutter-xs">
           <span className="font-label text-label-sm text-light-on-surface-variant">Answer style</span>

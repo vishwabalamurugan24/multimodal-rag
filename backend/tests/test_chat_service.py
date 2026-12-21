@@ -100,7 +100,7 @@ def test_failed_gemini_call_stores_no_orphan_user_message(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def failing_generate_answer(question, mode, chunks, style="default"):
+    async def failing_generate_answer(question, mode, chunks, style="default", subject="general"):
         raise GeminiError("Gemini is unavailable right now (HTTP 502). Try again shortly.", 502)
 
     monkeypatch.setattr(chat_service, "generate_answer", failing_generate_answer)
@@ -122,7 +122,7 @@ def test_failed_ai_call_keeps_previous_chat_scope(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def failing_generate_answer(question, mode, chunks, style="default"):
+    async def failing_generate_answer(question, mode, chunks, style="default", subject="general"):
         raise GeminiError("Groq is unavailable right now (HTTP 502). Try again shortly.", 502)
 
     monkeypatch.setattr(chat_service, "generate_answer", failing_generate_answer)
@@ -146,7 +146,7 @@ def test_successful_ai_call_persists_new_chat_scope(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def working_generate_answer(question, mode, chunks, style="default"):
+    async def working_generate_answer(question, mode, chunks, style="default", subject="general"):
         return {
             "answer": "Employees get 20 days of leave each year [S1].",
             "citations": [],
@@ -193,7 +193,7 @@ def test_successful_ai_call_stores_user_and_assistant_messages(seeded, monkeypat
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def working_generate_answer(question, mode, chunks, style="default"):
+    async def working_generate_answer(question, mode, chunks, style="default", subject="general"):
         return {
             "answer": "Employees get 20 days of leave each year [S1].",
             "citations": [
@@ -237,7 +237,7 @@ def test_answer_message_does_not_call_follow_up_generator(seeded, monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
 
-    async def working_generate_answer(question, mode, chunks, style="default"):
+    async def working_generate_answer(question, mode, chunks, style="default", subject="general"):
         return {
             "answer": "Employees get 20 days of leave each year [S1].",
             "citations": [],
@@ -260,3 +260,25 @@ def test_answer_message_does_not_call_follow_up_generator(seeded, monkeypatch):
 
     assert response.assistant_message.content == "Employees get 20 days of leave each year [S1]."
     assert "follow_ups" not in response.assistant_message.meta
+
+
+def test_explain_message_passes_subject_to_answer_generator(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
+    captured = {}
+
+    async def working_generate_answer(question, mode, chunks, style="default", subject="general"):
+        captured.update(mode=mode, style=style, subject=subject)
+        return {"answer": "x = 2 [S1].", "citations": [], "citation_warning": False, "model": "test-model"}
+
+    monkeypatch.setattr(chat_service, "generate_answer", working_generate_answer)
+
+    response = asyncio.run(
+        chat_service.answer_message(
+            USER_ID, CHAT_ID, MessageCreate(content="Solve 2x = 4", mode="explain", subject="mathematics")
+        )
+    )
+
+    assert captured == {"mode": "explain", "style": "default", "subject": "mathematics"}
+    assert response.assistant_message.meta["subject"] == "mathematics"

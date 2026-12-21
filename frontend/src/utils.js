@@ -53,9 +53,29 @@ export const MODES = [
     placeholder: 'Compare the selected documents…',
     helper: 'Side-by-side document comparison',
   },
+  {
+    id: 'explain',
+    label: 'Explain',
+    icon: BookOpen,
+    placeholder: 'Paste a maths sum or ask to explain a topic from your documents…',
+    helper: 'Step-by-step explanation for maths and other subjects',
+  },
 ];
 
 export const MODE_MAP = Object.fromEntries(MODES.map((mode) => [mode.id, mode]));
+
+export const SUBJECTS = [
+  { id: 'general', label: 'Any subject' },
+  { id: 'mathematics', label: 'Maths' },
+  { id: 'physics', label: 'Physics' },
+  { id: 'chemistry', label: 'Chemistry' },
+  { id: 'biology', label: 'Biology' },
+  { id: 'computer_science', label: 'Computer Science' },
+  { id: 'history', label: 'History' },
+  { id: 'geography', label: 'Geography' },
+  { id: 'economics', label: 'Economics' },
+  { id: 'english', label: 'English' },
+];
 
 export const STYLES = [
   { id: 'default', label: 'Normal' },
@@ -88,6 +108,12 @@ export const SUGGESTIONS = [
     title: 'Compare documents',
     prompt: 'Compare the selected documents and highlight key similarities and differences.',
     accent: 'blue',
+  },
+  {
+    mode: 'explain',
+    title: 'Explain a topic',
+    prompt: 'Explain the main formula or method in these documents step by step.',
+    accent: 'violet',
   },
 ];
 

@@ -5,8 +5,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-ChatMode = Literal["qa", "summarize", "explain_image", "analyze_table", "interpret_chart", "compare"]
+ChatMode = Literal["qa", "summarize", "explain_image", "analyze_table", "interpret_chart", "compare", "explain"]
 AnswerStyle = Literal["default", "short", "simple", "detailed"]
+Subject = Literal[
+    "general",
+    "mathematics",
+    "physics",
+    "chemistry",
+    "biology",
+    "computer_science",
+    "history",
+    "geography",
+    "economics",
+    "english",
+]
 
 
 class UserOut(BaseModel):
@@ -138,6 +150,7 @@ class MessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=8000)
     mode: ChatMode = "qa"
     style: AnswerStyle = "default"
+    subject: Subject = "general"
     document_ids: list[str] | None = Field(default=None, max_length=50)
 
     @field_validator("content")

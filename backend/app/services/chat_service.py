@@ -316,7 +316,9 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
 
     # Generate first. If Gemini fails, no user message is stored, so the UI can restore the draft
     # without leaving an orphan question in the chat history.
-    result = await generate_answer(payload.content, payload.mode, chunks, payload.style)
+    result = await generate_answer(
+        payload.content, payload.mode, chunks, payload.style, subject=payload.subject
+    )
     ensure_title()
     persist_scope()
     user_message = store_user_message()
@@ -327,6 +329,7 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
         "retrieval": retrieval_stats,
         "model": result["model"],
         "style": payload.style,
+        "subject": payload.subject,
     }
     assistant_message = _insert_message(
         chat_id, user_id, "assistant", result["answer"], payload.mode, result["citations"], meta

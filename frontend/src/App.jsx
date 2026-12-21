@@ -28,6 +28,7 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [mode, setMode] = useState('qa');
   const [answerStyle, setAnswerStyle] = useState('default');
+  const [subject, setSubject] = useState('general');
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -104,6 +105,7 @@ export default function App() {
     setDraft('');
     setMode('qa');
     setAnswerStyle('default');
+    setSubject('general');
     setSidebarOpen(false);
     setPanelOpen(false);
   }
@@ -163,6 +165,7 @@ export default function App() {
     const content = draft.trim();
     if (!content || sending) return;
     const chosenMode = mode;
+    const chosenSubject = subject;
     const scopeAtSend = selectedDocIds;
     setDraft('');
     setSending(true);
@@ -183,6 +186,7 @@ export default function App() {
         content,
         mode: chosenMode,
         style: answerStyle,
+        subject: chosenSubject,
         document_ids: scopeAtSend,
       });
 
@@ -484,6 +488,8 @@ export default function App() {
             onModeChange={setMode}
             answerStyle={answerStyle}
             onStyleChange={setAnswerStyle}
+            subject={subject}
+            onSubjectChange={setSubject}
             onSend={handleSend}
             onOpenSidebar={() => setSidebarOpen(true)}
             onOpenAssistant={() => setPanelOpen(true)}

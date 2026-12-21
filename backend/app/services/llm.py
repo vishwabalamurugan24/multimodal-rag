@@ -52,6 +52,57 @@ MODE_PROMPTS: dict[str, str] = {
         "answer as: ## Similarities, ## Differences (use a Markdown table when comparing two or more dimensions), ## Bottom line. "
         "If only one document has evidence, say so before comparing."
     ),
+    "explain": (
+        "Explain the topic, concept or problem in the evidence as a clear lesson. Start with a one-line "
+        "answer or definition. Then explain it step by step, using numbered steps when there is a method or "
+        "calculation. State any formula, rule or law from the evidence before you use it. If the evidence does "
+        "not contain enough information to explain the topic, say clearly what is missing."
+    ),
+}
+
+SUBJECT_PROMPTS: dict[str, str] = {
+    "general": "",
+    "mathematics": (
+        "Subject: Mathematics. Solve or explain the problem step by step. Write each step on its own line "
+        "with a short reason. Show the formula and the values you substitute, using plain text maths "
+        "(for example: Area = length x width = 4 x 3 = 12). Put the final result on its own line as "
+        "**Answer: ...**. Include units when the evidence gives them. Check the result against the given values."
+    ),
+    "physics": (
+        "Subject: Physics. State the law, formula or principle from the evidence. Then show the calculation "
+        "or derivation step by step, with units at every step. Put the final result on its own line as "
+        "**Answer: ...** and name the law or formula used."
+    ),
+    "chemistry": (
+        "Subject: Chemistry. Explain the reaction, formula or concept step by step. Balance equations when "
+        "needed and show the working. State the rule or reason for each step and finish with a one-line "
+        "**Answer: ...**."
+    ),
+    "biology": (
+        "Subject: Biology. Explain the process or concept in clear order, from cause to effect. Define each "
+        "key term in simple words and give a short example from the evidence. Finish with a one-line recap."
+    ),
+    "computer_science": (
+        "Subject: Computer Science. Explain the algorithm, code or concept step by step. Trace the logic with "
+        "a small example from the evidence, show the output, and state the time or space cost when the "
+        "evidence gives it."
+    ),
+    "history": (
+        "Subject: History. Explain the event or topic in order: background, key events with dates, causes, "
+        "and results. Use the dates and names from the evidence and finish with a short summary."
+    ),
+    "geography": (
+        "Subject: Geography. Explain the process or place clearly, with causes, effects and examples from the "
+        "evidence. Use the names, regions and numbers from the evidence."
+    ),
+    "economics": (
+        "Subject: Economics. Define the term, state the theory or formula, and show the calculation or "
+        "reasoning step by step. Finish with a one-line **Answer: ...**."
+    ),
+    "english": (
+        "Subject: English. Explain the idea, grammar rule or text clearly. Give a short quote or example from "
+        "the evidence, explain its meaning, and finish with a one-line recap."
+    ),
 }
 
 STYLE_PROMPTS: dict[str, str] = {
@@ -131,7 +182,11 @@ def build_citations(chunks: list[dict[str, Any]], cited_labels: list[str]) -> li
 
 
 async def generate_answer(
-    question: str, mode: str, chunks: list[dict[str, Any]], style: str = "default"
+    question: str,
+    mode: str,
+    chunks: list[dict[str, Any]],
+    style: str = "default",
+    subject: str = "general",
 ) -> dict[str, Any]:
     """Generate an evidence-grounded answer. Raises LLMNotConfiguredError or GeminiError."""
     settings = get_settings()
@@ -143,6 +198,9 @@ async def generate_answer(
 
     mode_instruction = MODE_PROMPTS.get(mode, MODE_PROMPTS["qa"])
     system_prompt = f"{BASE_SYSTEM_PROMPT}\n\nTask-specific instruction:\n{mode_instruction}"
+    subject_instruction = SUBJECT_PROMPTS.get(subject, "")
+    if subject_instruction:
+        system_prompt += f"\n\n{subject_instruction}"
     style_instruction = STYLE_PROMPTS.get(style, "")
     if style_instruction:
         system_prompt += f"\n\n{style_instruction}"

@@ -11,7 +11,7 @@ from app.api import chat as chat_api
 from app.api import documents as documents_api
 from app.config import settings
 from app.database import db, init_db, utcnow
-from app.models import ChatCreate, SearchRequest
+from app.models import ChatCreate, MessageCreate, SearchRequest
 from app.services import chat_service, llm
 
 USER_ID = "user-1"
@@ -459,3 +459,72 @@ def test_insights_route_errors_when_llm_key_missing(seeded, monkeypatch):
 
     with pytest.raises(llm.LLMNotConfiguredError):
         asyncio.run(documents_api.document_insights(DOC_ID, {"id": USER_ID}))
+
+
+# ── Explain mode: maths and other subjects ─────────────────────────
+def _capture_explain(monkeypatch, raw="Area = 4 x 3 = 12 [S1]."):
+    captured = {}
+
+    async def fake_generate_content(**kwargs):
+        captured.update(kwargs)
+        return raw
+
+    monkeypatch.setattr(llm, "generate_content", fake_generate_content)
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+
+    chunks = [
+        {
+            "document_id": DOC_ID,
+            "filename": "maths.pdf",
+            "page_number": 1,
+            "chunk_type": "text",
+            "content": "Area of a rectangle = length x width. Example: 4 x 3 = 12.",
+            "score": 0.9,
+        }
+    ]
+    return captured, chunks
+
+
+def test_explain_mode_uses_step_by_step_and_maths_prompt(monkeypatch):
+    captured, chunks = _capture_explain(monkeypatch)
+    result = asyncio.run(
+        llm.generate_answer("Find the area", "explain", chunks, "default", subject="mathematics")
+    )
+
+    system_prompt = captured["system_instruction"]
+    assert llm.MODE_PROMPTS["explain"] in system_prompt
+    assert llm.SUBJECT_PROMPTS["mathematics"] in system_prompt
+    assert "Area = 4 x 3 = 12" in result["answer"]
+
+
+@pytest.mark.parametrize(
+    "subject",
+    ["physics", "chemistry", "biology", "computer_science", "history", "geography", "economics", "english"],
+)
+def test_every_subject_has_an_explanation_prompt(monkeypatch, subject):
+    captured, chunks = _capture_explain(monkeypatch)
+    asyncio.run(llm.generate_answer("Explain this", "explain", chunks, subject=subject))
+
+    assert llm.SUBJECT_PROMPTS[subject]
+    assert llm.SUBJECT_PROMPTS[subject] in captured["system_instruction"]
+
+
+def test_general_subject_adds_no_subject_prompt(monkeypatch):
+    captured, chunks = _capture_explain(monkeypatch)
+    asyncio.run(llm.generate_answer("Explain this", "explain", chunks, subject="general"))
+
+    system_prompt = captured["system_instruction"]
+    assert llm.MODE_PROMPTS["explain"] in system_prompt
+    assert llm.SUBJECT_PROMPTS["mathematics"] not in system_prompt
+
+
+def test_message_accepts_explain_mode_with_subject():
+    message = MessageCreate(content="Solve 2x = 4", mode="explain", subject="mathematics")
+    assert message.subject == "mathematics"
+    assert MessageCreate(content="Hi").subject == "general"
+
+
+def test_message_rejects_unknown_subject():
+    with pytest.raises(ValidationError):
+        MessageCreate(content="Solve 2x = 4", mode="explain", subject="art")
