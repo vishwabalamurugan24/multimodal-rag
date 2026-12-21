@@ -43,8 +43,10 @@ export default function App() {
   const [summarizingId, setSummarizingId] = useState(null);
   const [view, setView] = useState('workspace');
   const [toasts, setToasts] = useState([]);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const toastSeq = useRef(0);
   const navRef = useRef({ view: 'workspace', preview: null });
+  const headerRef = useRef(null);
 
   const addToast = useCallback((message, type = 'info') => {
     const id = ++toastSeq.current;
@@ -64,6 +66,24 @@ export default function App() {
     if (typeof window !== 'undefined' && window.history?.pushState) {
       window.history.pushState({ folioNav: true, ...next }, '');
     }
+  }, []);
+
+  // Keep mobile panels below the header so the Sources / Viewer / Chat tabs stay usable.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return undefined;
+    const update = () => setHeaderHeight(Math.round(el.getBoundingClientRect().height));
+    update();
+    let observer;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update);
+      observer.observe(el);
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
   }, []);
 
   // Browser Back and Forward move between the in-app pages and previews.
@@ -145,6 +165,24 @@ export default function App() {
     if (!preview) return;
     setPreview(null);
     navigate({ view, preview: null });
+  }
+
+  function showMobileSources() {
+    if (view !== 'workspace') goToView('workspace');
+    setPanelOpen(false);
+    setSidebarOpen(true);
+  }
+
+  function showMobileViewer() {
+    setSidebarOpen(false);
+    setPanelOpen(false);
+    if (view !== 'workspace') goToView('workspace');
+  }
+
+  function showMobileChat() {
+    if (view !== 'workspace') goToView('workspace');
+    setSidebarOpen(false);
+    setPanelOpen(true);
   }
 
   function handleNewChat() {
@@ -418,9 +456,18 @@ export default function App() {
     }
   }
 
+  const viewerTabActive = view === 'workspace' && !sidebarOpen && !panelOpen;
+  const mobileTabClass = (active) =>
+    `flex-1 py-gutter-xs px-gutter-sm rounded text-center font-label text-label-md ${
+      active ? 'bg-light-surface-container-lowest text-light-primary' : 'text-light-on-surface-variant'
+    }`;
+
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface font-body">
-      <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant px-page-margin py-gutter-md">
+    <div
+      className="min-h-screen flex flex-col bg-light-surface text-light-on-surface font-body"
+      style={{ '--app-header-h': `${headerHeight}px` }}
+    >
+      <header ref={headerRef} className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant px-page-margin py-gutter-md">
         <div className="flex items-center justify-between gap-gutter-lg">
           <div className="flex items-center gap-gutter-xl">
             <a href="#" className="flex items-center gap-gutter-sm rounded">
@@ -452,14 +499,29 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className="mt-gutter-md flex md:hidden items-center gap-gutter-xs bg-light-surface-container-low p-gutter-xs rounded border border-light-outline-variant">
-          <button type="button" onClick={() => setSidebarOpen(true)} className="flex-1 py-gutter-xs px-gutter-sm rounded text-center font-label text-label-md text-light-on-surface-variant">
+        <div className="mt-gutter-md flex lg:hidden items-center gap-gutter-xs bg-light-surface-container-low p-gutter-xs rounded border border-light-outline-variant">
+          <button
+            type="button"
+            onClick={showMobileSources}
+            aria-pressed={sidebarOpen}
+            className={mobileTabClass(sidebarOpen)}
+          >
             Sources
           </button>
-          <button type="button" className="flex-1 py-gutter-xs px-gutter-sm rounded text-center font-label text-label-md bg-light-surface-container-lowest text-light-primary">
+          <button
+            type="button"
+            onClick={showMobileViewer}
+            aria-pressed={viewerTabActive}
+            className={mobileTabClass(viewerTabActive)}
+          >
             Viewer
           </button>
-          <button type="button" onClick={() => setPanelOpen(true)} className="flex-1 py-gutter-xs px-gutter-sm rounded text-center font-label text-label-md text-light-on-surface-variant">
+          <button
+            type="button"
+            onClick={showMobileChat}
+            aria-pressed={panelOpen}
+            className={mobileTabClass(panelOpen)}
+          >
             Chat
           </button>
         </div>
@@ -528,7 +590,7 @@ export default function App() {
           )}
         </section>
 
-        <div className={`${panelOpen ? 'block fixed inset-0 z-40 bg-light-surface' : 'hidden'} lg:static lg:block lg:bg-transparent`}>
+        <div className={`${panelOpen ? 'block fixed inset-x-0 bottom-0 top-[var(--app-header-h)] z-40 bg-light-surface' : 'hidden'} lg:static lg:block lg:bg-transparent`}>
           <ChatWorkspace
             activeChat={activeChat}
             documents={documents}

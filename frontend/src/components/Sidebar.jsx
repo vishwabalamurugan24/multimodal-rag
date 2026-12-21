@@ -65,12 +65,12 @@ export default function Sidebar({
   return (
     <>
       <div
-        className={`fixed inset-0 z-40 bg-light-scrim/40 lg:hidden ${open ? 'block' : 'hidden'}`}
+        className={`fixed inset-x-0 bottom-0 top-[var(--app-header-h)] z-40 bg-light-scrim/40 lg:hidden ${open ? 'block' : 'hidden'}`}
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-[260px] flex flex-col bg-light-surface-container-low border-r border-light-outline-variant p-gutter-lg gap-gutter-lg transform transition-transform duration-surface-enter lg:translate-x-0 ${
+        className={`fixed lg:static bottom-0 left-0 top-[var(--app-header-h)] z-50 w-[260px] flex flex-col bg-light-surface-container-low border-r border-light-outline-variant p-gutter-lg gap-gutter-lg transform transition-transform duration-surface-enter lg:translate-x-0 lg:top-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label="Uploaded documents"
