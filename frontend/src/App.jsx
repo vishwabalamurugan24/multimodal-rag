@@ -17,6 +17,11 @@ const TAB_BY_CHUNK_TYPE = {
   photo: 'visuals',
 };
 
+function previewSnapshot(preview) {
+  if (!preview) return null;
+  return { documentId: preview.documentId, page: preview.page || 1, tab: preview.tab || 'extracted' };
+}
+
 export default function App() {
   const [status, setStatus] = useState(null);
   const [documents, setDocuments] = useState([]);
@@ -39,6 +44,7 @@ export default function App() {
   const [view, setView] = useState('workspace');
   const [toasts, setToasts] = useState([]);
   const toastSeq = useRef(0);
+  const navRef = useRef({ view: 'workspace', preview: null });
 
   const addToast = useCallback((message, type = 'info') => {
     const id = ++toastSeq.current;
@@ -50,6 +56,35 @@ export default function App() {
 
   const dismissToast = useCallback((id) => {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
+  }, []);
+
+  const navigate = useCallback((patch) => {
+    const next = { ...navRef.current, ...patch };
+    navRef.current = next;
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({ folioNav: true, ...next }, '');
+    }
+  }, []);
+
+  // Browser Back and Forward move between the in-app pages and previews.
+  useEffect(() => {
+    navRef.current = { view: 'workspace', preview: null };
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({ folioNav: true, view: 'workspace', preview: null }, '');
+    }
+    function handlePopState(event) {
+      const state = event.state;
+      if (!state || !state.folioNav) return;
+      const nextView = state.view === 'documents' || state.view === 'history' ? state.view : 'workspace';
+      const nextPreview = state.preview && state.preview.documentId ? state.preview : null;
+      navRef.current = { view: nextView, preview: nextPreview };
+      setView(nextView);
+      setPreview(nextPreview ? { ...nextPreview, stamp: Date.now() } : null);
+      setSidebarOpen(false);
+      setPanelOpen(false);
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   const refreshStatus = useCallback(async () => {
@@ -96,6 +131,20 @@ export default function App() {
 
   function upsertChat(chat) {
     setChats((previous) => [chat, ...previous.filter((item) => item.id !== chat.id)]);
+  }
+
+  function goToView(nextView) {
+    setSidebarOpen(false);
+    setPanelOpen(false);
+    if (nextView === view) return;
+    setView(nextView);
+    navigate({ view: nextView, preview: previewSnapshot(preview) });
+  }
+
+  function closePreview() {
+    if (!preview) return;
+    setPreview(null);
+    navigate({ view, preview: null });
   }
 
   function handleNewChat() {
@@ -268,23 +317,29 @@ export default function App() {
   }
 
   function handleOpenPreview(doc, page = 1, tab = 'extracted') {
-    setPreview({ documentId: doc.id, page: page || 1, tab, stamp: Date.now() });
+    const nextPreview = { documentId: doc.id, page: page || 1, tab, stamp: Date.now() };
+    setPreview(nextPreview);
+    setView('workspace');
     setSidebarOpen(false);
+    navigate({ view: 'workspace', preview: previewSnapshot(nextPreview) });
   }
 
   function handleOpenCitation(citation) {
-    setPreview({
+    const nextPreview = {
       documentId: citation.document_id,
       page: citation.page_number || 1,
       tab: TAB_BY_CHUNK_TYPE[citation.chunk_type] || 'extracted',
       stamp: Date.now(),
-    });
+    };
+    setPreview(nextPreview);
+    setView('workspace');
     setPanelOpen(false);
+    navigate({ view: 'workspace', preview: previewSnapshot(nextPreview) });
   }
 
   function handleUseInChat(detail) {
     handleScopeChange([detail.id]);
-    setPreview(null);
+    closePreview();
     addToast(`Chat scope set to ${truncate(detail.filename, 40)}.`, 'info');
   }
 
@@ -299,7 +354,7 @@ export default function App() {
       const readyIds = new Set(docs.filter((item) => item.status === 'ready').map((item) => item.id));
       const nextScope = selectedDocIds.filter((id) => readyIds.has(id));
       setSelectedDocIds(nextScope);
-      if (preview?.documentId === doc.id) setPreview(null);
+      if (preview?.documentId === doc.id) closePreview();
       if (activeChatId) {
         setActiveChat((previous) => (previous ? { ...previous, document_ids: nextScope } : previous));
         try {
@@ -339,7 +394,7 @@ export default function App() {
       return;
     }
     setSummarizingId(doc.id);
-    setPreview(null);
+    closePreview();
     try {
       const response = await api.summarizeDocument(doc.id);
       setActiveChatId(response.chat.id);
@@ -375,13 +430,13 @@ export default function App() {
               <span className="font-headline text-headline-sm text-light-on-surface">FolioMind</span>
             </a>
             <nav className="hidden md:flex items-center gap-gutter-xs">
-              <button type="button" onClick={() => setView('workspace')} className={`px-gutter-md py-gutter-xs rounded font-label text-label-lg ${view === 'workspace' ? 'bg-light-surface-container-low text-light-primary' : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'}`}>
+              <button type="button" onClick={() => goToView('workspace')} className={`px-gutter-md py-gutter-xs rounded font-label text-label-lg ${view === 'workspace' ? 'bg-light-surface-container-low text-light-primary' : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'}`}>
                 Workspace
               </button>
-              <button type="button" onClick={() => setView('documents')} className={`px-gutter-md py-gutter-xs rounded font-label text-label-lg ${view === 'documents' ? 'bg-light-surface-container-low text-light-primary' : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'}`}>
+              <button type="button" onClick={() => goToView('documents')} className={`px-gutter-md py-gutter-xs rounded font-label text-label-lg ${view === 'documents' ? 'bg-light-surface-container-low text-light-primary' : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'}`}>
                 My Documents
               </button>
-              <button type="button" onClick={() => setView('history')} className={`px-gutter-md py-gutter-xs rounded font-label text-label-lg ${view === 'history' ? 'bg-light-surface-container-low text-light-primary' : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'}`}>
+              <button type="button" onClick={() => goToView('history')} className={`px-gutter-md py-gutter-xs rounded font-label text-label-lg ${view === 'history' ? 'bg-light-surface-container-low text-light-primary' : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'}`}>
                 Chat History
               </button>
             </nav>
@@ -425,7 +480,7 @@ export default function App() {
           chats={chats}
           onOpenChat={(chat) => {
             handleSelectChat(chat);
-            setView('workspace');
+            goToView('workspace');
           }}
         />
       ) : (
@@ -455,7 +510,7 @@ export default function App() {
               documentId={preview.documentId}
               initialPage={preview.page}
               initialTab={preview.tab}
-              onClose={() => setPreview(null)}
+              onClose={closePreview}
               onSummarize={handleSummarize}
               onUseInChat={handleUseInChat}
               onAskQuestion={handleAskQuestion}
