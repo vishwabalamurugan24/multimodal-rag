@@ -282,3 +282,25 @@ def test_explain_message_passes_subject_to_answer_generator(seeded, monkeypatch)
 
     assert captured == {"mode": "explain", "style": "default", "subject": "mathematics"}
     assert response.assistant_message.meta["subject"] == "mathematics"
+
+
+def test_subject_is_ignored_outside_explain_mode(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    monkeypatch.setattr(chat_service, "retrieval_service", _fake_retrieval_returning_one_chunk())
+    captured = {}
+
+    async def working_generate_answer(question, mode, chunks, style="default", subject="general"):
+        captured.update(mode=mode, subject=subject)
+        return {"answer": "Employees get 20 days of leave [S1].", "citations": [], "citation_warning": False, "model": "test-model"}
+
+    monkeypatch.setattr(chat_service, "generate_answer", working_generate_answer)
+
+    response = asyncio.run(
+        chat_service.answer_message(
+            USER_ID, CHAT_ID, MessageCreate(content="How many leave days?", mode="qa", subject="mathematics")
+        )
+    )
+
+    assert captured == {"mode": "qa", "subject": "general"}
+    assert response.assistant_message.meta["subject"] == "general"

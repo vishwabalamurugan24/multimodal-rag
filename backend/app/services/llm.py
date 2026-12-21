@@ -198,7 +198,8 @@ async def generate_answer(
 
     mode_instruction = MODE_PROMPTS.get(mode, MODE_PROMPTS["qa"])
     system_prompt = f"{BASE_SYSTEM_PROMPT}\n\nTask-specific instruction:\n{mode_instruction}"
-    subject_instruction = SUBJECT_PROMPTS.get(subject, "")
+    # The subject only applies to the Explain mode. Other modes ignore it.
+    subject_instruction = SUBJECT_PROMPTS.get(subject, "") if mode == "explain" else ""
     if subject_instruction:
         system_prompt += f"\n\n{subject_instruction}"
     style_instruction = STYLE_PROMPTS.get(style, "")

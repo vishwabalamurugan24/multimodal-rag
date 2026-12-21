@@ -316,8 +316,10 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
 
     # Generate first. If Gemini fails, no user message is stored, so the UI can restore the draft
     # without leaving an orphan question in the chat history.
+    # The subject only applies to the Explain mode. Other modes ignore it.
+    effective_subject = payload.subject if payload.mode == "explain" else "general"
     result = await generate_answer(
-        payload.content, payload.mode, chunks, payload.style, subject=payload.subject
+        payload.content, payload.mode, chunks, payload.style, subject=effective_subject
     )
     ensure_title()
     persist_scope()
@@ -329,7 +331,7 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
         "retrieval": retrieval_stats,
         "model": result["model"],
         "style": payload.style,
-        "subject": payload.subject,
+        "subject": effective_subject,
     }
     assistant_message = _insert_message(
         chat_id, user_id, "assistant", result["answer"], payload.mode, result["citations"], meta

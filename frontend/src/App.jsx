@@ -186,7 +186,7 @@ export default function App() {
         content,
         mode: chosenMode,
         style: answerStyle,
-        subject: chosenSubject,
+        subject: chosenMode === 'explain' ? chosenSubject : 'general',
         document_ids: scopeAtSend,
       });
 

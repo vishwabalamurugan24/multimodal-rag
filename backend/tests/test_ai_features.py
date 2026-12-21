@@ -519,6 +519,15 @@ def test_general_subject_adds_no_subject_prompt(monkeypatch):
     assert llm.SUBJECT_PROMPTS["mathematics"] not in system_prompt
 
 
+def test_subject_is_ignored_outside_explain_mode(monkeypatch):
+    captured, chunks = _capture_explain(monkeypatch)
+    asyncio.run(llm.generate_answer("Find the area", "qa", chunks, subject="mathematics"))
+
+    system_prompt = captured["system_instruction"]
+    assert llm.MODE_PROMPTS["qa"] in system_prompt
+    assert llm.SUBJECT_PROMPTS["mathematics"] not in system_prompt
+
+
 def test_message_accepts_explain_mode_with_subject():
     message = MessageCreate(content="Solve 2x = 4", mode="explain", subject="mathematics")
     assert message.subject == "mathematics"
