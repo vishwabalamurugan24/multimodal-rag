@@ -304,3 +304,70 @@ def test_subject_is_ignored_outside_explain_mode(seeded, monkeypatch):
 
     assert captured == {"mode": "qa", "subject": "general"}
     assert response.assistant_message.meta["subject"] == "general"
+
+
+def test_explain_mode_without_documents_uses_general_knowledge(seeded, monkeypatch):
+    with db() as conn:
+        conn.execute("DELETE FROM chunks")
+        conn.execute("DELETE FROM documents")
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    captured = {}
+
+    async def working_generate_answer(question, mode, chunks, style="default", subject="general"):
+        captured.update(mode=mode, chunks=chunks, subject=subject)
+        return {
+            "answer": "Step 1: 2x = 4\nStep 2: x = 2",
+            "citations": [],
+            "citation_warning": False,
+            "general_knowledge": True,
+            "model": "test-model",
+        }
+
+    monkeypatch.setattr(chat_service, "generate_answer", working_generate_answer)
+
+    response = asyncio.run(
+        chat_service.answer_message(
+            USER_ID, CHAT_ID, MessageCreate(content="Solve 2x = 4", mode="explain", subject="mathematics")
+        )
+    )
+
+    assert captured == {"mode": "explain", "chunks": [], "subject": "mathematics"}
+    assert response.assistant_message.meta["fallback"] is False
+    assert response.assistant_message.meta["general_knowledge"] is True
+    assert response.assistant_message.meta["citation_warning"] is False
+    assert response.assistant_message.meta["subject"] == "mathematics"
+
+
+def test_explain_mode_without_documents_needs_ai_key(seeded, monkeypatch):
+    with db() as conn:
+        conn.execute("DELETE FROM chunks")
+        conn.execute("DELETE FROM documents")
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+
+    with pytest.raises(chat_service.LLMNotConfiguredError):
+        asyncio.run(
+            chat_service.answer_message(
+                USER_ID, CHAT_ID, MessageCreate(content="Solve 2x = 4", mode="explain", subject="mathematics")
+            )
+        )
+
+    assert _message_count() == 0
+
+
+def test_answer_mode_without_documents_still_uses_fallback(seeded, monkeypatch):
+    with db() as conn:
+        conn.execute("DELETE FROM chunks")
+        conn.execute("DELETE FROM documents")
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+
+    response = asyncio.run(
+        chat_service.answer_message(
+            USER_ID, CHAT_ID, MessageCreate(content="Solve 2x = 4", mode="qa", subject="mathematics")
+        )
+    )
+
+    assert response.assistant_message.meta["fallback"] is True
+    assert response.assistant_message.meta["fallback_reason"] == "no_documents"

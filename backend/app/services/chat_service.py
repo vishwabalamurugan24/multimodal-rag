@@ -303,10 +303,12 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
             chat=_fetch_chat(chat_id, user_id), user_message=user_message, assistant_message=assistant_message
         )
 
-    if not docs:
-        return store_fallback("no_documents")
-    if not chunks:
-        return store_fallback("no_evidence")
+    # Explain mode can answer from general AI knowledge when there are no documents or no evidence.
+    if payload.mode != "explain":
+        if not docs:
+            return store_fallback("no_documents")
+        if not chunks:
+            return store_fallback("no_evidence")
 
     if not cfg.llm_configured:
         raise LLMNotConfiguredError(
@@ -325,9 +327,11 @@ async def answer_message(user_id: str, chat_id: str, payload: MessageCreate) -> 
     persist_scope()
     user_message = store_user_message()
     # Follow-up questions are generated after the answer is saved, so they never delay the reply.
+    general_knowledge = bool(result.get("general_knowledge"))
     meta = {
         "fallback": False,
-        "citation_warning": result["citation_warning"],
+        "citation_warning": result["citation_warning"] and not general_knowledge,
+        "general_knowledge": general_knowledge,
         "retrieval": retrieval_stats,
         "model": result["model"],
         "style": payload.style,

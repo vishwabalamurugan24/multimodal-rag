@@ -28,19 +28,33 @@ function AssistantMessage({ message, onOpenCitation, onPickSuggestion }) {
   const meta = message.meta || {};
   const citations = message.citations || [];
   const citationsById = Object.fromEntries(citations.map((citation) => [citation.id, citation]));
+  const generalKnowledge = Boolean(meta.general_knowledge);
 
   return (
     <div className="flex flex-col gap-gutter-md">
       <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex items-center justify-between gap-gutter-sm">
           <span className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-primary">
-            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">verified</span>
-            Source-Verified Answer
+            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+              {generalKnowledge ? 'psychology' : 'verified'}
+            </span>
+            {generalKnowledge ? 'General AI Explanation' : 'Source-Verified Answer'}
           </span>
-          <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-            {citations.length} source{citations.length === 1 ? '' : 's'}
-          </span>
+          {!generalKnowledge && (
+            <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+              {citations.length} source{citations.length === 1 ? '' : 's'}
+            </span>
+          )}
         </div>
+        {generalKnowledge && (
+          <div className="flex items-start gap-gutter-xs rounded border border-light-tertiary bg-light-surface-container-lowest px-gutter-md py-gutter-sm">
+            <span className="material-symbols-outlined text-title-sm text-light-tertiary" aria-hidden="true">info</span>
+            <span className="font-body text-body-sm text-light-on-surface">
+              <strong>Not from your files.</strong> This explanation comes from the AI&apos;s general knowledge,
+              not from your documents. Check it before you rely on it.
+            </span>
+          </div>
+        )}
         <div className="font-body text-body-md text-light-on-surface text-pretty">
           <MarkdownContent
             content={message.content}
@@ -126,6 +140,9 @@ function EmptyState({ documents, selectedDocIds, status, onOpenUpload, onPickSug
         </h2>
         <p className="font-body text-body-md text-light-on-surface-variant mt-gutter-sm max-w-prose">
           Upload PDFs, scans, images and reports. Answers come with clickable sources.
+        </p>
+        <p className="font-body text-body-sm text-light-on-surface-variant mt-gutter-sm max-w-prose">
+          Tip: pick <strong>Explain</strong> to paste a maths sum or topic. It works even when the topic is not in your files.
         </p>
       </div>
 

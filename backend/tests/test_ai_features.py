@@ -537,3 +537,49 @@ def test_message_accepts_explain_mode_with_subject():
 def test_message_rejects_unknown_subject():
     with pytest.raises(ValidationError):
         MessageCreate(content="Solve 2x = 4", mode="explain", subject="art")
+
+
+def test_explain_without_evidence_uses_general_knowledge(monkeypatch):
+    captured, _ = _capture_explain(
+        monkeypatch, raw="NOT_FROM_FILES\nStep 1: 2x = 4\nStep 2: x = 2"
+    )
+    result = asyncio.run(llm.generate_answer("Solve 2x = 4", "explain", [], subject="mathematics"))
+
+    system_prompt = captured["system_instruction"]
+    assert llm.EXPLAIN_SYSTEM_PROMPT in system_prompt
+    assert "own knowledge" in system_prompt
+    assert llm.SUBJECT_PROMPTS["mathematics"] in system_prompt
+    assert "No document evidence is available." in captured["parts"][0]["text"]
+    assert result["general_knowledge"] is True
+    assert result["citation_warning"] is False
+    assert result["citations"] == []
+    assert "NOT_FROM_FILES" not in result["answer"]
+    assert result["answer"].startswith("Step 1: 2x = 4")
+
+
+def test_explain_with_marker_and_citation_is_flagged_general_knowledge(monkeypatch):
+    captured, chunks = _capture_explain(
+        monkeypatch, raw="**NOT_FROM_FILES**\nStep 1: use the formula [S1]."
+    )
+    result = asyncio.run(llm.generate_answer("Find the area", "explain", chunks, subject="mathematics"))
+
+    assert result["general_knowledge"] is True
+    assert "NOT_FROM_FILES" not in result["answer"]
+    assert result["answer"].startswith("Step 1: use the formula")
+
+
+def test_explain_with_citations_is_from_files(monkeypatch):
+    _, chunks = _capture_explain(monkeypatch, raw="Step 1: Area = length x width [S1].")
+    result = asyncio.run(llm.generate_answer("Find the area", "explain", chunks, subject="mathematics"))
+
+    assert result["general_knowledge"] is False
+    assert result["citation_warning"] is False
+    assert result["citations"][0]["id"] == "S1"
+
+
+def test_answer_mode_still_refuses_without_evidence(monkeypatch):
+    _, chunks = _capture_explain(monkeypatch, raw="The selected documents do not contain enough information.")
+    result = asyncio.run(llm.generate_answer("Solve 2x = 4", "qa", chunks, subject="general"))
+
+    assert result["general_knowledge"] is False
+    assert result["citation_warning"] is True
